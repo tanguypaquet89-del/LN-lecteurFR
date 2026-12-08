@@ -3,6 +3,7 @@ package com.nahrahviing.lecteurnovel.data.network.parsers
 import com.nahrahviing.lecteurnovel.data.model.Chapter
 import com.nahrahviing.lecteurnovel.data.model.NovelInfo
 import com.nahrahviing.lecteurnovel.data.util.NovelContentCleaner
+import com.nahrahviing.lecteurnovel.util.NetworkUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -31,7 +32,7 @@ class TradIndexParser : SiteParser {
     override val name = "Trad-Index"
     override val baseUrl = "https://trad-index.com"
 
-    private val userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    private val userAgent = NetworkUtils.DEFAULT_USER_AGENT
     private val httpTimeoutMs = 15000
 
     /**
@@ -83,19 +84,23 @@ class TradIndexParser : SiteParser {
             val doc = if (html != null) {
                 Jsoup.parse(html, cleanNovelUrl)
             } else {
-                Jsoup.connect(cleanNovelUrl)
+                val conn = Jsoup.connect(cleanNovelUrl)
                     .userAgent(userAgent)
                     .timeout(httpTimeoutMs)
-                    .get()
+                NetworkUtils.getCookiesForUrl(cleanNovelUrl)?.let { conn.header("Cookie", it) }
+                conn.get()
             }
             
             // 1. Extraction des métadonnées du roman
             val defaultTitle = "Roman Trad-Index"
             val title = doc.select("h1").firstOrNull()?.text()?.trim() ?: defaultTitle
-            val author = doc.select(".author, a[href*='/auteur/']").firstOrNull()?.text()?.trim() ?: "Auteur inconnu"
+            val author = extractAuthor(doc)
             val coverUrl = doc.select("img[src*='cloudinary.com'], img[alt*='Couverture']").firstOrNull()?.absUrl("src") ?: ""
-            val synopsis = doc.select("p.text-sm.text-warm-gray, .synopsis").firstOrNull()?.text()?.trim() ?: ""
-            val genres = doc.select("a[href*='/tags-genres/']").map { it.text().trim() }.filter { it.isNotBlank() }
+            val synopsis = extractSynopsis(doc)
+            val genres = doc.select("a[href*='/genre/'], a[href*='/tag/'], a[href*='/tags-genres/']")
+                .map { it.text().trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
             
             // 2. Fonction locale d'extraction des liens de chapitres depuis un document HTML
             fun extractChaptersFromDoc(d: Document): List<ParsedTradChapter> {
@@ -175,10 +180,11 @@ class TradIndexParser : SiteParser {
                                 semaphore.withPermit {
                                     val pageUrl = "$cleanNovelUrl?onglet=chapitres&tri=desc&page=$pageNum"
                                     runCatching {
-                                        val pageDoc = Jsoup.connect(pageUrl)
+                                        val pageConn = Jsoup.connect(pageUrl)
                                             .userAgent(userAgent)
                                             .timeout(httpTimeoutMs)
-                                            .get()
+                                        NetworkUtils.getCookiesForUrl(pageUrl)?.let { pageConn.header("Cookie", it) }
+                                        val pageDoc = pageConn.get()
 
                                         // Ajuster la borne max si de nouvelles pages sont découvertes
                                         Regex("""(?:[?&]|&amp;|\\u0026)page=(\d+)""").findAll(pageDoc.html()).forEach { m ->
@@ -224,41 +230,94 @@ class TradIndexParser : SiteParser {
      */
     override suspend fun fetchChapterContent(url: String, novelTitle: String): String = withContext(Dispatchers.IO) {
         try {
-            val doc = Jsoup.connect(url)
+            val conn = Jsoup.connect(url)
                 .userAgent(userAgent)
                 .timeout(httpTimeoutMs)
-                .get()
+            NetworkUtils.getCookiesForUrl(url)?.let { conn.header("Cookie", it) }
+            val doc = conn.get()
 
-            // 1. Recherche des conteneurs de texte de lecture principaux
-            val textBlocks = doc.select("p.narration, p.dialogue, p.game-badge, div.prose p, div.chapter-content p, article p, .reading-content p")
-            val contentStr = StringBuilder()
-            
+            extractChapterTextFromDoc(doc, novelTitle)
+        } catch (e: Exception) {
+            "Erreur lors de la récupération : ${e.message}"
+        }
+    }
+
+    internal fun extractAuthor(doc: Document): String {
+        doc.select(".author, a[href*='/auteur/']").firstOrNull()?.text()?.trim()
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+
+        val authorRegex = Regex("""(?i)\bauteur\s*[:：]\s*([^\n|·]+)""")
+        doc.select("p, div, span, li").forEach { el ->
+            val own = el.ownText().trim()
+            if (own.contains("auteur", ignoreCase = true)) {
+                val match = authorRegex.find(el.text())
+                if (match != null) {
+                    val v = match.groupValues[1].trim()
+                    if (v.isNotBlank() && v.length <= 80) return v
+                }
+            }
+        }
+
+        doc.select("a[href*='/team/'], a[href*='/traducteur/']").firstOrNull()?.text()?.trim()
+            ?.takeIf { it.isNotBlank() }?.let { return it }
+
+        return "Auteur inconnu"
+    }
+
+    internal fun extractSynopsis(doc: Document): String {
+        val afterHeading = doc.select("h2:matchesOwn((?i)^synopsis$) + p, h2:contains(Synopsis) + p")
+            .firstOrNull { it.text().trim().isNotBlank() }
+            ?.text()?.trim()
+        if (!afterHeading.isNullOrBlank()) return afterHeading
+
+        val headingSibling = doc.select("h2:matchesOwn((?i)^synopsis$) ~ p")
+            .firstOrNull { it.text().trim().length >= 30 }
+            ?.text()?.trim()
+        if (!headingSibling.isNullOrBlank()) return headingSibling
+
+        return doc.select("p.text-sm.text-warm-gray, .synopsis").firstOrNull()?.text()?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: doc.selectFirst("meta[name='description']")?.attr("content")?.trim()
+            ?: ""
+    }
+
+    internal fun extractChapterTextFromDoc(doc: Document, novelTitle: String): String {
+        // 1. Sélecteurs évalués par ordre de priorité (le premier non vide gagne, sans fusionner article + div)
+        val prioritySelectors = listOf(
+            "div.chapter-content p",
+            "p.narration, p.dialogue, p.game-badge",
+            "div.prose p",
+            ".reading-content p",
+            "article p"
+        )
+        for (selector in prioritySelectors) {
+            val textBlocks = doc.select(selector)
             if (textBlocks.isNotEmpty()) {
+                val contentStr = StringBuilder()
                 for (p in textBlocks) {
                     val pText = p.text().trim()
                     if (pText.isNotBlank()) {
                         contentStr.append(pText).append("\n\n")
                     }
                 }
-            } else {
-                // 2. Si le DOM est rendu dynamiquement via Next.js, analyser le JSON __NEXT_DATA__
-                val scripts = doc.select("script#__NEXT_DATA__")
-                if (scripts.isNotEmpty()) {
-                    val json = JSONObject(scripts.first()!!.data())
-                    val content = json.optJSONObject("props")
-                        ?.optJSONObject("pageProps")
-                        ?.optJSONObject("chapter")
-                        ?.optString("content", "")
-                    if (!content.isNullOrBlank()) {
-                        return@withContext NovelContentCleaner.cleanToPlainText(content, novelTitle)
-                    }
-                }
+                val cleaned = NovelContentCleaner.cleanToPlainText(contentStr.toString(), novelTitle)
+                if (cleaned.isNotBlank()) return cleaned
             }
-            
-            // 3. Nettoyage final des balises et artefacts
-            NovelContentCleaner.cleanToPlainText(contentStr.toString(), novelTitle)
-        } catch (e: Exception) {
-            "Erreur lors de la récupération : ${e.message}"
         }
+
+        // 2. Si le DOM est rendu dynamiquement via Next.js, analyser le JSON __NEXT_DATA__
+        val scripts = doc.select("script#__NEXT_DATA__")
+        if (scripts.isNotEmpty()) {
+            val json = JSONObject(scripts.first()!!.data())
+            val content = json.optJSONObject("props")
+                ?.optJSONObject("pageProps")
+                ?.optJSONObject("chapter")
+                ?.optString("content", "")
+            if (!content.isNullOrBlank()) {
+                return NovelContentCleaner.cleanToPlainText(content, novelTitle)
+            }
+        }
+
+        return ""
     }
 }

@@ -16,11 +16,14 @@ android {
         applicationId = "com.nahrahviing.lecteurnovel"
         minSdk = 24
         targetSdk = 35
-        versionCode = 6
-        versionName = "1.4.0-beta01"
-        buildConfigField("String", "GOOGLE_DRIVE_CLIENT_ID", "\"180793239921-au9s4k0ooe4h4gmn0170r1n61aovbjq2.apps.googleusercontent.com\"")
+        versionCode = 10
+        versionName = "1.4.0-beta05"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     signingConfigs {
@@ -34,7 +37,8 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -121,12 +125,81 @@ dependencies {
         exclude(module = "guava-jdk5")
     }
 
-    // P2P Sync (Nearby Connections)
-    implementation(libs.play.services.nearby)
+    // On-device llama.cpp GGUF runtime (arm64-v8a) & ONNX Runtime (LaBSE / E5 quality scoring)
+    implementation(libs.llama.android)
+    implementation(libs.onnxruntime.android)
+
+    // Unit Testing
+    testImplementation(libs.junit)
 }
 
 
 secrets {
     propertiesFileName = ".env"
     defaultPropertiesFileName = ".env.example"
+}
+
+val copyDebugApkToRoot by tasks.registering {
+    val sourceApk = layout.buildDirectory.file("outputs/apk/debug/app-debug.apk")
+    val apksDir = rootProject.layout.projectDirectory.dir("apks")
+    val targetApk = apksDir.file("LN-lecteurFR-debug.apk")
+    val legacyRootApk = rootProject.layout.projectDirectory.file("apk a jour.apk")
+    val artifactDebugApk = rootProject.layout.projectDirectory.file(
+        ".aistudio/artifacts/brain/4fe09f19-3949-493b-ab84-556845f43995/LN-lecteurFR-debug.apk"
+    )
+    inputs.file(sourceApk)
+    outputs.file(targetApk)
+    outputs.file(artifactDebugApk)
+    outputs.upToDateWhen { false }
+    mustRunAfter("packageDebug")
+    doLast {
+        val src = sourceApk.get().asFile
+        require(src.exists() && src.length() > 0L) { "Missing built APK at ${src.absolutePath}" }
+        val dst = targetApk.asFile
+        dst.parentFile?.mkdirs()
+        src.copyTo(dst, overwrite = true)
+        check(dst.exists() && dst.length() == src.length()) { "Failed to copy APK to ${dst.absolutePath}" }
+        legacyRootApk.asFile.takeIf { it.exists() }?.delete()
+
+        val artDir = artifactDebugApk.asFile.parentFile
+        if (artDir != null && (artDir.exists() || artDir.mkdirs())) {
+            src.copyTo(artifactDebugApk.asFile, overwrite = true)
+        }
+    }
+}
+
+val copyReleaseApkToArtifacts by tasks.registering {
+    val releaseDir = layout.buildDirectory.dir("outputs/apk/release")
+    val apksDir = rootProject.layout.projectDirectory.dir("apks")
+    val targetReleaseApk = apksDir.file("LN-lecteurFR-release.apk")
+    val artifactReleaseApk = rootProject.layout.projectDirectory.file(
+        ".aistudio/artifacts/brain/4fe09f19-3949-493b-ab84-556845f43995/LN-lecteurFR-release.apk"
+    )
+    inputs.dir(releaseDir)
+    outputs.file(targetReleaseApk)
+    outputs.file(artifactReleaseApk)
+    outputs.upToDateWhen { false }
+    mustRunAfter("packageRelease")
+    doLast {
+        val src = releaseDir.get().asFile.listFiles()?.firstOrNull { it.extension == "apk" }
+        require(src != null && src.exists() && src.length() > 0L) {
+            "Missing built release APK in ${releaseDir.get().asFile.absolutePath}"
+        }
+        val dst = targetReleaseApk.asFile
+        dst.parentFile?.mkdirs()
+        src.copyTo(dst, overwrite = true)
+        check(dst.exists() && dst.length() == src.length()) { "Failed to copy release APK to ${dst.absolutePath}" }
+
+        val artDst = artifactReleaseApk.asFile
+        artDst.parentFile?.mkdirs()
+        src.copyTo(artDst, overwrite = true)
+    }
+}
+
+tasks.matching { it.name == "assembleDebug" }.configureEach {
+    finalizedBy(copyDebugApkToRoot)
+}
+
+tasks.matching { it.name == "assembleRelease" }.configureEach {
+    finalizedBy(copyReleaseApkToArtifacts)
 }

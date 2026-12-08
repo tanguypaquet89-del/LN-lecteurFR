@@ -1,4 +1,35 @@
 <?xml version="1.0" encoding="utf-8"?>
 <data-extraction-rules>
-    <cloud-backup />
+    <cloud-backup>
+        <exclude domain="sharedpref" path="chireads_app_prefs.xml" />
+        <exclude domain="sharedpref" path="drive_sync_preferences.xml" />
+        <exclude domain="database" path="chireads_library.db" />
+        <exclude domain="database" path="chireads_library.db-wal" />
+        <exclude domain="database" path="chireads_library.db-shm" />
+        <exclude domain="file" path="custom_parsers/" />
+        <exclude domain="file" path="epub_covers/" />
+        <exclude domain="file" path="models/" />
+        <exclude domain="file" path="translated_ai/" />
+        <exclude domain="file" path="polished_ai/" />
+        <exclude domain="external" path="models/" />
+        <exclude domain="external" path="translated_ai/" />
+        <exclude domain="external" path="polished_ai/" />
+        <exclude domain="root" path="app_webview/" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="chireads_app_prefs.xml" />
+        <exclude domain="sharedpref" path="drive_sync_preferences.xml" />
+        <exclude domain="database" path="chireads_library.db" />
+        <exclude domain="database" path="chireads_library.db-wal" />
+        <exclude domain="database" path="chireads_library.db-shm" />
+        <exclude domain="file" path="custom_parsers/" />
+        <exclude domain="file" path="epub_covers/" />
+        <exclude domain="file" path="models/" />
+        <exclude domain="file" path="translated_ai/" />
+        <exclude domain="file" path="polished_ai/" />
+        <exclude domain="external" path="models/" />
+        <exclude domain="external" path="translated_ai/" />
+        <exclude domain="external" path="polished_ai/" />
+        <exclude domain="root" path="app_webview/" />
+    </device-transfer>
 </data-extraction-rules>

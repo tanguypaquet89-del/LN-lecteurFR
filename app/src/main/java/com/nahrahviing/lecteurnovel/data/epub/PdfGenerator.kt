@@ -218,16 +218,53 @@ object PdfGenerator {
                     .setLineSpacing(3f, 1.25f)
                     .build()
 
-                // Si le paragraphe ne rentre pas dans la page courante
-                if (currentY + pLayout.height > PAGE_HEIGHT - MARGIN_BOTTOM) {
-                    startNewPage()
+                if (pLayout.height <= CONTENT_HEIGHT) {
+                    if (currentY + pLayout.height > PAGE_HEIGHT - MARGIN_BOTTOM) {
+                        startNewPage()
+                    }
+                    currentCanvas.save()
+                    currentCanvas.translate(MARGIN_LEFT.toFloat(), currentY)
+                    pLayout.draw(currentCanvas)
+                    currentCanvas.restore()
+                    currentY += pLayout.height + 8f
+                } else {
+                    // Découper ligne par ligne un paragraphe plus grand qu'une page A4 complète
+                    var startLine = 0
+                    val totalLines = pLayout.lineCount
+                    while (startLine < totalLines) {
+                        val availableHeight = (PAGE_HEIGHT - MARGIN_BOTTOM) - currentY
+                        val baseTop = pLayout.getLineTop(startLine)
+                        var endLine = startLine
+                        while (endLine < totalLines && (pLayout.getLineBottom(endLine) - baseTop) <= availableHeight) {
+                            endLine++
+                        }
+                        if (endLine == startLine) {
+                            if (currentY > MARGIN_TOP.toFloat()) {
+                                startNewPage()
+                                continue
+                            } else {
+                                endLine = startLine + 1
+                            }
+                        }
+                        val chunkStart = pLayout.getLineStart(startLine)
+                        val chunkEnd = pLayout.getLineEnd(endLine - 1)
+                        val chunkLayout = StaticLayout.Builder.obtain(pText, chunkStart, chunkEnd, bodyPaint, CONTENT_WIDTH)
+                            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+                            .setLineSpacing(3f, 1.25f)
+                            .build()
+                        currentCanvas.save()
+                        currentCanvas.translate(MARGIN_LEFT.toFloat(), currentY)
+                        chunkLayout.draw(currentCanvas)
+                        currentCanvas.restore()
+                        currentY += chunkLayout.height
+                        startLine = endLine
+                        if (startLine < totalLines) {
+                            startNewPage()
+                        } else {
+                            currentY += 8f
+                        }
+                    }
                 }
-
-                currentCanvas.save()
-                currentCanvas.translate(MARGIN_LEFT.toFloat(), currentY)
-                pLayout.draw(currentCanvas)
-                currentCanvas.restore()
-                currentY += pLayout.height + 8f
             }
         }
 

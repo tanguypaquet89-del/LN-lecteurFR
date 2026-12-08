@@ -4,7 +4,7 @@ import kotlinx.serialization.Serializable
 
 @Serializable
 data class LibraryBackup(
-    val version: Int = 1,
+    val version: Int = 2,
     val appName: String = "LN lecteurFR",
     val exportedAtTimestamp: Long = System.currentTimeMillis(),
     val exportedAtFormatted: String = "",
@@ -12,8 +12,10 @@ data class LibraryBackup(
     val novels: List<BackupNovel> = emptyList(),
     val bookmarks: List<BackupBookmark> = emptyList(),
     val readingStats: List<BackupReadingStat> = emptyList(),
+    val dailyReading: List<BackupDailyReading> = emptyList(),
     val preferences: BackupPreferences? = null,
-    val customParsers: List<String> = emptyList()
+    val customParsers: List<String> = emptyList(),
+    val glossaryEntries: List<BackupGlossaryEntry> = emptyList()
 )
 
 @Serializable
@@ -33,6 +35,10 @@ data class BackupNovel(
     val epubFilePath: String? = null,
     val addedAt: Long = 0L,
     val lastReadAt: Long = 0L,
+    val isAiTranslated: Boolean = false,
+    val isAiPolished: Boolean = false,
+    val sourceNovelUrl: String? = null,
+    val sourceLanguage: String? = null,
     val chapters: List<BackupChapter> = emptyList()
 )
 
@@ -42,7 +48,20 @@ data class BackupChapter(
     val title: String,
     val url: String,
     val isDownloaded: Boolean = false,
-    val filePath: String? = null
+    val filePath: String? = null,
+    val content: String? = null
+)
+
+@Serializable
+data class BackupGlossaryEntry(
+    val novelUrl: String,
+    val sourceTerm: String,
+    val targetTerm: String,
+    val entryType: String = "GLOSSARY",
+    val note: String = "",
+    val sourceLanguage: String = "AUTO",
+    val isLockedByUser: Boolean = false,
+    val updatedAt: Long = 0L
 )
 
 @Serializable
@@ -60,8 +79,16 @@ data class BackupReadingStat(
     val novelUrl: String,
     val totalReadingTimeMinutes: Long = 0L,
     val chaptersCompleted: Int = 0,
+    val maxChapterReached: Int = -1,
     val totalWordsRead: Long = 0L,
     val lastSessionDate: Long = 0L
+)
+
+@Serializable
+data class BackupDailyReading(
+    val dateIso: String,
+    val minutesRead: Long = 0L,
+    val chaptersRead: Int = 0
 )
 
 @Serializable
@@ -74,7 +101,14 @@ data class BackupPreferences(
     val readerThemeMode: String = "SYSTEM",
     val keepScreenOn: Boolean = true,
     val autoScrollSpeed: Int = 3,
-    val autoUpdateEnabled: Boolean = true
+    val autoUpdateEnabled: Boolean = true,
+    val isPagedReadingMode: Boolean = false,
+    val customCategories: List<String> = listOf("Général", "Isekai", "Favoris absolus", "En pause"),
+    val downloadChapterDelayMs: Long = 400L,
+    val autoDownloadOnRestore: Boolean = true,
+    val wifiOnlyModelDownload: Boolean = true,
+    val aiMemoryPolicy: String = "AUTO",
+    val aiQualityProfile: String = "AUTO"
 )
 
 data class BackupValidationResult(

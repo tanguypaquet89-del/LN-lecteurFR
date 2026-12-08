@@ -3,59 +3,74 @@ package com.nahrahviing.lecteurnovel.ui.viewmodel
 import android.app.Application
 import android.content.Intent
 import android.net.Uri
+import android.widget.Toast
 import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import com.google.android.gms.auth.api.signin.GoogleSignIn
+import com.google.android.gms.auth.api.signin.GoogleSignInAccount
+import com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException
 import com.nahrahviing.lecteurnovel.data.backup.BackupManager
 import com.nahrahviing.lecteurnovel.data.backup.BackupValidationResult
-import com.nahrahviing.lecteurnovel.data.backup.LibraryBackup
 import com.nahrahviing.lecteurnovel.data.backup.RestoreResult
+import com.nahrahviing.lecteurnovel.data.model.Chapter
+import com.nahrahviing.lecteurnovel.data.model.NovelInfo
+import com.nahrahviing.lecteurnovel.data.network.parsers.ParserManager
 import com.nahrahviing.lecteurnovel.data.network.parsers.dynamic.DynamicParserConfig
 import com.nahrahviing.lecteurnovel.data.network.parsers.dynamic.DynamicParserManager
 import com.nahrahviing.lecteurnovel.data.repository.NovelRepository
+import com.nahrahviing.lecteurnovel.data.sync.GoogleDriveSyncManager
+import com.nahrahviing.lecteurnovel.data.translation.AiMemoryPolicy
+import com.nahrahviing.lecteurnovel.data.translation.DeviceAiCapabilities
+import com.nahrahviing.lecteurnovel.data.translation.LocalModelId
+import com.nahrahviing.lecteurnovel.data.translation.LocalModelManager
+import com.nahrahviing.lecteurnovel.data.translation.LocalModelUiState
+import com.nahrahviing.lecteurnovel.data.translation.QualityModelProfile
 import com.nahrahviing.lecteurnovel.util.AppPreferences
+import com.nahrahviing.lecteurnovel.util.AutoDriveBackupManager
 import com.nahrahviing.lecteurnovel.util.ChapterUpdateManager
+import com.nahrahviing.lecteurnovel.util.DownloadQueueManager
+import com.nahrahviing.lecteurnovel.util.DrivePreferences
 import com.nahrahviing.lecteurnovel.util.StorageCacheManager
 import com.nahrahviing.lecteurnovel.util.StorageSummary
 import com.nahrahviing.lecteurnovel.util.UpdatePreferences
 import com.nahrahviing.lecteurnovel.worker.ChapterUpdateWorker
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import com.nahrahviing.lecteurnovel.util.DownloadQueueManager
-import com.nahrahviing.lecteurnovel.data.model.NovelInfo
-import com.nahrahviing.lecteurnovel.data.model.Chapter
+import kotlinx.coroutines.withContext
+import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.InputStream
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import com.google.android.gms.auth.api.signin.GoogleSignInAccount
-import com.google.android.gms.auth.api.signin.GoogleSignIn
-import com.nahrahviing.lecteurnovel.util.DrivePreferences
-import com.nahrahviing.lecteurnovel.util.AutoDriveBackupManager
-import java.io.File
-
-import com.nahrahviing.lecteurnovel.data.sync.P2PSyncManager
-import com.nahrahviing.lecteurnovel.data.sync.P2PState
-import com.nahrahviing.lecteurnovel.data.sync.GoogleDriveSyncManager
-import android.widget.Toast
 import javax.inject.Inject
 
 @HiltViewModel
 class SettingsViewModel @Inject constructor(
     private val repository: NovelRepository,
     private val backupManager: BackupManager,
-    val p2pSyncManager: P2PSyncManager,
     val googleDriveSyncManager: GoogleDriveSyncManager,
+    private val localModelManager: LocalModelManager,
     private val application: Application
 ) : ViewModel() {
 
     val dynamicParsers: StateFlow<List<DynamicParserConfig>> = DynamicParserManager.parsersConfig
+    val localModelsState: StateFlow<List<LocalModelUiState>> = localModelManager.modelsState
+    val wifiOnlyModelDownload: StateFlow<Boolean> = localModelManager.wifiOnlyDownload
+    val aiMemoryPolicy: StateFlow<AiMemoryPolicy> = localModelManager.memoryPolicy
+    val aiQualityProfile: StateFlow<QualityModelProfile> = localModelManager.qualityProfile
+    val deviceAiCapabilities: StateFlow<DeviceAiCapabilities> = localModelManager.deviceCapabilities
+    private val appPreferences by lazy { AppPreferences(application) }
 
     private val _storageSummary = MutableStateFlow<StorageSummary?>(null)
     val storageSummary: StateFlow<StorageSummary?> = _storageSummary.asStateFlow()
@@ -99,26 +114,119 @@ class SettingsViewModel @Inject constructor(
     private val _driveConnectedEmail = MutableStateFlow<String?>(null)
     val driveConnectedEmail: StateFlow<String?> = _driveConnectedEmail.asStateFlow()
 
-    private val appPreferences by lazy { AppPreferences(application) }
+    // Préférences de lecture par défaut
+    private val _readerThemeMode = MutableStateFlow(appPreferences.readerThemeMode)
+    val readerThemeMode: StateFlow<String> = _readerThemeMode.asStateFlow()
+
+    private val _isPagedReadingMode = MutableStateFlow(appPreferences.isPagedReadingMode)
+    val isPagedReadingMode: StateFlow<Boolean> = _isPagedReadingMode.asStateFlow()
+
+    private val _readerFontMode = MutableStateFlow(appPreferences.readerFontMode)
+    val readerFontMode: StateFlow<String> = _readerFontMode.asStateFlow()
+
+    private val _readerFontSize = MutableStateFlow(appPreferences.readerFontSize)
+    val readerFontSize: StateFlow<Float> = _readerFontSize.asStateFlow()
+
+    private val _readerLineHeight = MutableStateFlow(appPreferences.readerLineHeight)
+    val readerLineHeight: StateFlow<Float> = _readerLineHeight.asStateFlow()
+
+    private val _keepScreenOn = MutableStateFlow(appPreferences.keepScreenOn)
+    val keepScreenOn: StateFlow<Boolean> = _keepScreenOn.asStateFlow()
+
+    private val _autoScrollSpeed = MutableStateFlow(appPreferences.autoScrollSpeed)
+    val autoScrollSpeed: StateFlow<Int> = _autoScrollSpeed.asStateFlow()
 
     private val _downloadChapterDelayMs = MutableStateFlow(400L)
     val downloadChapterDelayMs: StateFlow<Long> = _downloadChapterDelayMs.asStateFlow()
+
+    private val _autoDownloadOnRestore = MutableStateFlow(appPreferences.autoDownloadOnRestore)
+    val autoDownloadOnRestore: StateFlow<Boolean> = _autoDownloadOnRestore.asStateFlow()
+
+    private var lastAccount: GoogleSignInAccount? = null
+    private var lastAction: String? = null
+    private var updateCheckJob: Job? = null
+
+    init {
+        _downloadChapterDelayMs.value = appPreferences.downloadChapterDelayMs
+        refreshStorageSummary()
+        loadUpdateSettings()
+        loadDriveSettings()
+    }
+
+    fun setReaderThemeMode(mode: String) {
+        _readerThemeMode.value = mode
+        appPreferences.readerThemeMode = mode
+    }
+
+    fun setPagedReadingMode(paged: Boolean) {
+        _isPagedReadingMode.value = paged
+        appPreferences.isPagedReadingMode = paged
+    }
+
+    fun setReaderFontMode(font: String) {
+        _readerFontMode.value = font
+        appPreferences.readerFontMode = font
+    }
+
+    fun setReaderFontSize(size: Float) {
+        _readerFontSize.value = size
+        appPreferences.readerFontSize = size
+    }
+
+    fun setReaderLineHeight(height: Float) {
+        _readerLineHeight.value = height
+        appPreferences.readerLineHeight = height
+    }
+
+    fun setKeepScreenOn(keep: Boolean) {
+        _keepScreenOn.value = keep
+        appPreferences.keepScreenOn = keep
+    }
+
+    fun setAutoScrollSpeed(speed: Int) {
+        _autoScrollSpeed.value = speed
+        appPreferences.autoScrollSpeed = speed
+    }
 
     fun setDownloadChapterDelayMs(delayMs: Long) {
         _downloadChapterDelayMs.value = delayMs
         appPreferences.downloadChapterDelayMs = delayMs
     }
 
-    private val _autoDownloadOnRestore = MutableStateFlow(appPreferences.autoDownloadOnRestore)
-    val autoDownloadOnRestore: StateFlow<Boolean> = _autoDownloadOnRestore.asStateFlow()
-
     fun setAutoDownloadOnRestore(enabled: Boolean) {
         _autoDownloadOnRestore.value = enabled
         appPreferences.autoDownloadOnRestore = enabled
     }
 
-    private var lastAccount: GoogleSignInAccount? = null
-    private var lastAction: String? = null
+    fun setWifiOnlyModelDownload(enabled: Boolean) {
+        localModelManager.setWifiOnlyDownload(enabled)
+    }
+
+    fun setAiMemoryPolicy(policy: AiMemoryPolicy) {
+        localModelManager.setMemoryPolicy(policy)
+    }
+
+    fun setAiQualityProfile(profile: QualityModelProfile) {
+        localModelManager.setQualityProfile(profile)
+    }
+
+    fun downloadLocalModel(modelId: LocalModelId) {
+        localModelManager.startDownload(modelId)
+    }
+
+    fun pauseLocalModelDownload(modelId: LocalModelId) {
+        localModelManager.pauseDownload(modelId)
+    }
+
+    fun deleteLocalModel(modelId: LocalModelId, onDeleted: (Long) -> Unit = {}) {
+        viewModelScope.launch {
+            val freed = withContext(Dispatchers.IO) {
+                localModelManager.deleteModel(modelId)
+            }
+            refreshStorageSummary()
+            onDeleted(freed)
+        }
+    }
 
     fun clearRecoverableAuthIntent() {
         _recoverableAuthIntent.value = null
@@ -133,20 +241,16 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    init {
-        _downloadChapterDelayMs.value = appPreferences.downloadChapterDelayMs
-        refreshStorageSummary()
-        loadUpdateSettings()
-        loadDriveSettings()
-    }
-
     private fun loadDriveSettings() {
         _isAutoDriveBackupEnabled.value = DrivePreferences.isAutoBackupEnabled(application)
         _isAutoEpubSyncEnabled.value = DrivePreferences.isAutoEpubSyncEnabled(application)
         _lastDriveBackupTimestamp.value = DrivePreferences.getLastBackupTimestamp(application)
         _lastDriveBackupStatus.value = DrivePreferences.getLastBackupStatus(application)
-        
-        val lastAcc = GoogleSignIn.getLastSignedInAccount(application)
+        val lastAcc = try {
+            GoogleSignIn.getLastSignedInAccount(application)
+        } catch (_: Throwable) {
+            null
+        }
         _driveConnectedEmail.value = lastAcc?.email ?: DrivePreferences.getConnectedAccountEmail(application)
     }
 
@@ -188,27 +292,32 @@ class SettingsViewModel @Inject constructor(
             _isProcessingBackup.value = true
             _backupStatusMessage.value = "Synchronisation des fichiers EPUB sur Drive..."
             try {
-                val savedNovels = repository.getAllSavedNovelsSync()
-                val epubsToSync = mutableListOf<Pair<String, File>>()
-                for (novel in savedNovels) {
-                    val path = novel.epubFilePath
-                    if (!path.isNullOrBlank()) {
-                        val file = File(path)
-                        if (file.exists() && file.isFile) {
-                            epubsToSync.add(novel.title to file)
-                        }
-                    }
-                }
-                val epubsDir = File(application.filesDir, "epubs")
-                if (epubsDir.exists() && epubsDir.isDirectory) {
-                    epubsDir.listFiles()?.forEach { file ->
-                        if (file.isFile && file.name.endsWith(".epub", ignoreCase = true)) {
-                            val title = file.nameWithoutExtension
-                            if (epubsToSync.none { it.second.absolutePath == file.absolutePath }) {
-                                epubsToSync.add(title to file)
+                val epubsToSync = withContext(Dispatchers.IO) {
+                    val savedNovels = repository.getAllSavedNovelsSync()
+                    val list = mutableListOf<Pair<String, File>>()
+                    for (novel in savedNovels) {
+                        val path = novel.epubFilePath
+                        if (!path.isNullOrBlank()) {
+                            val file = File(path)
+                            if (file.exists() && file.isFile) {
+                                list.add(novel.title to file)
                             }
                         }
                     }
+                    for (subDirName in listOf("epubs", "imported_epubs")) {
+                        val dir = File(application.getExternalFilesDir(null), subDirName)
+                        if (dir.exists() && dir.isDirectory) {
+                            dir.walkTopDown().forEach { file ->
+                                if (file.isFile && file.name.endsWith(".epub", ignoreCase = true)) {
+                                    val title = file.nameWithoutExtension
+                                    if (list.none { it.second.absolutePath == file.absolutePath }) {
+                                        list.add(title to file)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    list
                 }
 
                 if (epubsToSync.isEmpty()) {
@@ -221,25 +330,25 @@ class SettingsViewModel @Inject constructor(
                         DrivePreferences.setLastBackupInfo(application, System.currentTimeMillis(), "EPUBs synchronisés ($count)")
                         loadDriveSettings()
                     } else {
-                        val ex = result.exceptionOrNull()
-                        if (ex is com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException) {
-                            _recoverableAuthIntent.value = ex.intent
-                            _backupStatusMessage.value = "Autorisation Google Drive requise..."
-                        } else {
-                            _backupStatusMessage.value = "✗ Erreur: ${ex?.message ?: "Échec de synchronisation"}"
-                        }
+                        handleDriveError(result.exceptionOrNull(), "Échec de synchronisation")
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException) {
-                    _recoverableAuthIntent.value = e.intent
-                    _backupStatusMessage.value = "Autorisation Google Drive requise..."
-                } else {
-                    _backupStatusMessage.value = "✗ Erreur: ${e.message}"
-                }
+                handleDriveError(e, e.message ?: "Erreur")
             } finally {
                 _isProcessingBackup.value = false
             }
+        }
+    }
+
+    private fun handleDriveError(ex: Throwable?, fallbackMessage: String) {
+        if (ex is UserRecoverableAuthIOException) {
+            _recoverableAuthIntent.value = ex.intent
+            _backupStatusMessage.value = "Autorisation Google Drive requise..."
+        } else {
+            _backupStatusMessage.value = "✗ Erreur : ${ex?.message ?: fallbackMessage}"
         }
     }
 
@@ -267,12 +376,13 @@ class SettingsViewModel @Inject constructor(
         val workId = ChapterUpdateManager.checkNow(application)
         val workManager = WorkManager.getInstance(application)
 
-        viewModelScope.launch {
-            workManager.getWorkInfoByIdFlow(workId).collectLatest { workInfo ->
-                if (workInfo != null) {
+        updateCheckJob?.cancel()
+        updateCheckJob = viewModelScope.launch {
+            workManager.getWorkInfoByIdFlow(workId).collect { workInfo ->
+                if (workInfo != null && workInfo.state.isFinished) {
+                    _isCheckingUpdates.value = false
                     when (workInfo.state) {
                         WorkInfo.State.SUCCEEDED -> {
-                            _isCheckingUpdates.value = false
                             val newCount = workInfo.outputData.getInt(ChapterUpdateWorker.KEY_NEW_CHAPTERS_COUNT, 0)
                             loadUpdateSettings()
                             _updateCheckResult.value = if (newCount > 0) {
@@ -282,17 +392,14 @@ class SettingsViewModel @Inject constructor(
                             }
                         }
                         WorkInfo.State.FAILED -> {
-                            _isCheckingUpdates.value = false
                             _updateCheckResult.value = "Erreur lors de la vérification (connexion internet requise)."
                         }
                         WorkInfo.State.CANCELLED -> {
-                            _isCheckingUpdates.value = false
                             _updateCheckResult.value = "Vérification annulée."
                         }
-                        else -> {
-                            // En cours...
-                        }
+                        else -> Unit
                     }
+                    updateCheckJob?.cancel()
                 }
             }
         }
@@ -300,14 +407,24 @@ class SettingsViewModel @Inject constructor(
 
     fun refreshStorageSummary() {
         viewModelScope.launch {
-            val count = repository.getAllSavedNovels().first().size
-            _storageSummary.value = StorageCacheManager.getStorageSummary(application, count)
+            val allNovels = repository.getAllSavedNovels().first()
+            val originalsCount = allNovels.count { !it.isAiDerived }
+            val aiTranslatedCount = allNovels.count { it.isAiTranslated }
+            val aiPolishedCount = allNovels.count { it.isAiPolished }
+            _storageSummary.value = StorageCacheManager.getStorageSummary(
+                context = application,
+                novelsCount = originalsCount,
+                aiTranslatedNovelsCount = aiTranslatedCount,
+                aiPolishedNovelsCount = aiPolishedCount
+            )
         }
     }
 
     fun clearCache() {
-        StorageCacheManager.clearCache(application)
-        refreshStorageSummary()
+        viewModelScope.launch {
+            StorageCacheManager.clearCache(application)
+            refreshStorageSummary()
+        }
     }
 
     fun importParserJson(jsonStr: String): Pair<Boolean, String> {
@@ -328,24 +445,16 @@ class SettingsViewModel @Inject constructor(
         DynamicParserManager.resetToDefaults(application)
     }
 
-    // ==========================================
-    // Sauvegarde & Restauration de la Bibliothèque
-    // ==========================================
-
-    
-
-    
-
-    
-
     fun startDriveBackup(account: GoogleSignInAccount) {
         lastAccount = account
         lastAction = "backup"
         viewModelScope.launch {
             _isProcessingBackup.value = true
             _backupStatusMessage.value = "Sauvegarde sur Google Drive en cours..."
+            var tempBackupFile: File? = null
             try {
                 val file = backupManager.exportBackupToCacheFile(application)
+                tempBackupFile = file
                 val result = googleDriveSyncManager.uploadBackupToDrive(application, account, file)
                 if (result.isSuccess && result.getOrDefault(false)) {
                     _backupStatusMessage.value = "✓ Sauvegarde Google Drive réussie"
@@ -353,22 +462,14 @@ class SettingsViewModel @Inject constructor(
                     DrivePreferences.setConnectedAccountEmail(application, account.email)
                     loadDriveSettings()
                 } else {
-                    val ex = result.exceptionOrNull()
-                    if (ex is com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException) {
-                        _recoverableAuthIntent.value = ex.intent
-                        _backupStatusMessage.value = "Autorisation Google Drive requise..."
-                    } else {
-                        _backupStatusMessage.value = "✗ Erreur: ${ex?.message ?: "Échec de sauvegarde"}"
-                    }
+                    handleDriveError(result.exceptionOrNull(), "Échec de sauvegarde")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException) {
-                    _recoverableAuthIntent.value = e.intent
-                    _backupStatusMessage.value = "Autorisation Google Drive requise..."
-                } else {
-                    _backupStatusMessage.value = "✗ Erreur: ${e.message}"
-                }
+                handleDriveError(e, e.message ?: "Échec de sauvegarde")
             } finally {
+                withContext(Dispatchers.IO) { tempBackupFile?.delete() }
                 _isProcessingBackup.value = false
             }
         }
@@ -380,85 +481,78 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _isProcessingBackup.value = true
             _backupStatusMessage.value = "Téléchargement depuis Google Drive..."
+            val cacheFile = File(application.cacheDir, "drive_restore.json")
             try {
-                val cacheFile = File(application.cacheDir, "drive_restore.json")
                 val result = googleDriveSyncManager.downloadBackupFromDrive(application, account, cacheFile)
                 val downloadedFile = result.getOrNull()
                 if (result.isSuccess && downloadedFile != null) {
                     _backupStatusMessage.value = "Restauration en cours..."
-                    val jsonString = downloadedFile.readText(Charsets.UTF_8)
-                    val validation = backupManager.validateBackupJson(jsonString)
+                    val validation = withContext(Dispatchers.IO) {
+                        downloadedFile.inputStream().use { inputStream ->
+                            backupManager.validateBackupStream(
+                                BoundedInputStream(inputStream.buffered(), MAX_BACKUP_FILE_BYTES)
+                            )
+                        }
+                    }
                     if (!validation.isValid || validation.backup == null) {
-                        _backupStatusMessage.value = "✗ Fichier de sauvegarde invalide: ${validation.errorMessage}"
+                        _backupStatusMessage.value = "✗ Fichier de sauvegarde invalide : ${validation.errorMessage}"
                     } else {
                         val restoreResult = backupManager.restoreLibrary(application, validation.backup)
                         if (restoreResult.success) {
                             if (restoreResult.restoredNovelUrls.isNotEmpty()) {
                                 autoRedownloadRestoredNovels(restoreResult.restoredNovelUrls)
                             }
-                            _backupStatusMessage.value = "✓ Restauration réussie (${restoreResult.restoredNovelsCount} roman(s), ${restoreResult.restoredStatsCount} stat(s))"
+                            _backupStatusMessage.value =
+                                "✓ Restauration réussie (${restoreResult.restoredNovelsCount} roman(s), ${restoreResult.restoredStatsCount} stat(s))"
                             refreshStorageSummary()
                         } else {
-                            _backupStatusMessage.value = "✗ Erreur restauration: ${restoreResult.message}"
+                            _backupStatusMessage.value = "✗ Erreur restauration : ${restoreResult.message}"
                         }
                     }
                 } else {
-                    val ex = result.exceptionOrNull()
-                    if (ex is com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException) {
-                        _recoverableAuthIntent.value = ex.intent
-                        _backupStatusMessage.value = "Autorisation Google Drive requise..."
-                    } else {
-                        _backupStatusMessage.value = "✗ Erreur: ${ex?.message ?: "Aucune sauvegarde trouvée sur Drive"}"
-                    }
+                    handleDriveError(result.exceptionOrNull(), "Aucune sauvegarde trouvée sur Drive")
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
-                if (e is com.google.api.client.googleapis.extensions.android.gms.auth.UserRecoverableAuthIOException) {
-                    _recoverableAuthIntent.value = e.intent
-                    _backupStatusMessage.value = "Autorisation Google Drive requise..."
-                } else {
-                    _backupStatusMessage.value = "✗ Erreur: ${e.message}"
-                }
+                handleDriveError(e, e.message ?: "Échec de restauration")
             } finally {
+                withContext(Dispatchers.IO) { cacheFile.delete() }
                 _isProcessingBackup.value = false
             }
         }
     }
 
-    fun startP2PReceive() {
-        p2pSyncManager.startDiscovery(android.os.Build.MODEL)
-        Toast.makeText(application, "En attente de réception...", Toast.LENGTH_SHORT).show()
-    }
-
-    fun startP2PSend() {
-        viewModelScope.launch {
-            try {
-                val file = backupManager.exportBackupToCacheFile(application)
-                p2pSyncManager.startAdvertising(android.os.Build.MODEL, file)
-                Toast.makeText(application, "Prêt à envoyer... (En attente de connexion)", Toast.LENGTH_LONG).show()
-            } catch (_: Exception) {
-            }
-        }
-    }
-    
-    
     private fun autoRedownloadRestoredNovels(urls: List<String>) {
         if (!_autoDownloadOnRestore.value) {
-            android.widget.Toast.makeText(application, "✓ Restauration terminée (${urls.size} roman(s)). Téléchargement auto désactivé.", android.widget.Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                application,
+                "✓ Restauration terminée (${urls.size} roman(s)). Téléchargement auto désactivé.",
+                Toast.LENGTH_SHORT
+            ).show()
             return
         }
-        android.widget.Toast.makeText(application, "Téléchargement automatique des chapitres manquants...", android.widget.Toast.LENGTH_LONG).show()
+        Toast.makeText(
+            application,
+            "Téléchargement automatique des chapitres manquants...",
+            Toast.LENGTH_LONG
+        ).show()
         viewModelScope.launch {
             for (url in urls) {
                 val novel = repository.getSavedNovelByUrl(url) ?: continue
+                if (novel.isAiDerived) continue
                 var chapters = repository.getChaptersForNovel(novel.originalUrl)
                 if (chapters.isEmpty()) {
                     try {
-                        val extracted = com.nahrahviing.lecteurnovel.data.network.parsers.ParserManager.extractNovel(novel.originalUrl)
+                        val extracted = ParserManager.extractNovel(novel.originalUrl)
                         if (extracted != null && extracted.chapters.isNotEmpty()) {
                             repository.addNovelToLibraryWithoutDownload(extracted)
                             chapters = repository.getChaptersForNovel(novel.originalUrl)
                         }
-                    } catch (_: Exception) {}
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                    }
                 }
                 val isMissingFiles = chapters.any { !it.isDownloaded } || chapters.isEmpty()
                 if (isMissingFiles) {
@@ -468,13 +562,8 @@ class SettingsViewModel @Inject constructor(
                         coverUrl = novel.coverUrl,
                         synopsis = novel.synopsis,
                         genres = novel.genres.split(",").map { it.trim() }.filter { it.isNotEmpty() },
-                        chapters = chapters.map { ch -> 
-                            Chapter(
-                                index = ch.chapterIndex,
-                                title = ch.title,
-                                url = ch.url,
-                                content = ch.content
-                            ) 
+                        chapters = chapters.map { ch ->
+                            Chapter(index = ch.chapterIndex, title = ch.title, url = ch.url, content = ch.content)
                         },
                         originalUrl = novel.originalUrl
                     )
@@ -491,11 +580,6 @@ class SettingsViewModel @Inject constructor(
         }
     }
 
-    fun simulateDriveConnection() {
-        Toast.makeText(application, "Connexion à Google Drive (Simulation)...", Toast.LENGTH_SHORT).show()
-    }
-
-
     fun generateDefaultBackupFileName(): String {
         val sdf = SimpleDateFormat("yyyyMMdd_HHmm", Locale.getDefault())
         return "ln_lecteurfr_backup_${sdf.format(Date())}.json"
@@ -506,12 +590,15 @@ class SettingsViewModel @Inject constructor(
             _isProcessingBackup.value = true
             _backupStatusMessage.value = "Exportation en cours..."
             try {
-                val jsonString = backupManager.exportBackupToJsonString(application)
-                application.contentResolver.openOutputStream(uri)?.use { outputStream ->
-                    outputStream.write(jsonString.toByteArray(Charsets.UTF_8))
+                withContext(Dispatchers.IO) {
+                    application.contentResolver.openOutputStream(uri)?.buffered()?.use { outputStream ->
+                        backupManager.exportBackupToStream(application, outputStream)
+                    } ?: throw IllegalStateException("Impossible d'ouvrir le fichier de destination.")
                 }
                 _backupStatusMessage.value = "✓ Sauvegarde exportée avec succès !"
                 onResult(true, "Sauvegarde enregistrée avec succès !")
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val err = "Erreur lors de l'enregistrement : ${e.localizedMessage ?: e.message}"
                 _backupStatusMessage.value = err
@@ -528,11 +615,7 @@ class SettingsViewModel @Inject constructor(
             _backupStatusMessage.value = "Préparation du fichier de sauvegarde..."
             try {
                 val file = backupManager.exportBackupToCacheFile(application)
-                val uri = FileProvider.getUriForFile(
-                    application,
-                    "${application.packageName}.fileprovider",
-                    file
-                )
+                val uri = FileProvider.getUriForFile(application, "${application.packageName}.fileprovider", file)
                 val sendIntent = Intent(Intent.ACTION_SEND).apply {
                     type = "application/json"
                     putExtra(Intent.EXTRA_STREAM, uri)
@@ -540,10 +623,13 @@ class SettingsViewModel @Inject constructor(
                     putExtra(Intent.EXTRA_TEXT, "Fichier de sauvegarde de bibliothèque et lectures LN lecteurFR.")
                     addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 }
-                val chooser = Intent.createChooser(sendIntent, "Partager la sauvegarde JSON")
-                chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                val chooser = Intent.createChooser(sendIntent, "Partager la sauvegarde JSON").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
                 _backupStatusMessage.value = null
                 onReady(chooser)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val err = "Erreur de partage : ${e.localizedMessage ?: e.message}"
                 _backupStatusMessage.value = err
@@ -558,8 +644,15 @@ class SettingsViewModel @Inject constructor(
         viewModelScope.launch {
             _isProcessingBackup.value = true
             try {
-                val jsonStr = backupManager.exportBackupToJsonString(application)
-                onReady(jsonStr)
+                val jsonString = backupManager.exportBackupToJsonString(application)
+                val sizeBytes = jsonString.toByteArray(Charsets.UTF_8).size
+                if (sizeBytes > MAX_CLIPBOARD_BACKUP_BYTES) {
+                    onError("Sauvegarde trop volumineuse pour le presse-papier (${sizeBytes / 1024} Ko). Utilisez « Exporter en fichier » ou « Partager ».")
+                } else {
+                    onReady(jsonString)
+                }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 onError("Erreur : ${e.localizedMessage ?: e.message}")
             } finally {
@@ -575,33 +668,18 @@ class SettingsViewModel @Inject constructor(
     fun restoreFromUri(uri: Uri, onResult: (RestoreResult) -> Unit) {
         viewModelScope.launch {
             _isProcessingBackup.value = true
-            _backupStatusMessage.value = "Lecture du fichier..."
+            _backupStatusMessage.value = "Lecture et vérification du fichier..."
             try {
-                val jsonString = application.contentResolver.openInputStream(uri)?.use { inputStream ->
-                    inputStream.bufferedReader(Charsets.UTF_8).readText()
-                } ?: throw IllegalArgumentException("Impossible de lire le fichier sélectionné.")
-
-                val validation = backupManager.validateBackupJson(jsonString)
-                if (!validation.isValid || validation.backup == null) {
-                    val res = RestoreResult(false, 0, 0, 0, emptyList(), validation.errorMessage ?: "Fichier JSON invalide")
-                    _backupStatusMessage.value = res.message
-                    onResult(res)
-                    return@launch
+                val validation = withContext(Dispatchers.IO) {
+                    application.contentResolver.openInputStream(uri)?.use { inputStream ->
+                        backupManager.validateBackupStream(
+                            BoundedInputStream(inputStream.buffered(), MAX_BACKUP_FILE_BYTES)
+                        )
+                    } ?: throw IllegalArgumentException("Impossible de lire le fichier sélectionné.")
                 }
-
-                _backupStatusMessage.value = "Restauration des données..."
-                val result = backupManager.restoreLibrary(application, validation.backup)
-                if (result.success && result.restoredNovelUrls.isNotEmpty()) {
-                    autoRedownloadRestoredNovels(result.restoredNovelUrls)
-                }
-                refreshStorageSummary()
-                loadUpdateSettings()
-                _backupStatusMessage.value = if (result.success) {
-                    "✓ ${result.restoredNovelsCount} roman(s), ${result.restoredStatsCount} stat(s) restauré(s) !"
-                } else {
-                    result.message
-                }
-                onResult(result)
+                performValidatedRestore(validation, onResult)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val res = RestoreResult(false, 0, 0, 0, emptyList(), "Erreur lors de la lecture : ${e.localizedMessage ?: e.message}")
                 _backupStatusMessage.value = res.message
@@ -617,27 +695,9 @@ class SettingsViewModel @Inject constructor(
             _isProcessingBackup.value = true
             _backupStatusMessage.value = "Vérification du JSON..."
             try {
-                val validation = backupManager.validateBackupJson(jsonString)
-                if (!validation.isValid || validation.backup == null) {
-                    val res = RestoreResult(false, 0, 0, 0, emptyList(), validation.errorMessage ?: "JSON invalide.")
-                    _backupStatusMessage.value = res.message
-                    onResult(res)
-                    return@launch
-                }
-
-                _backupStatusMessage.value = "Restauration en cours..."
-                val result = backupManager.restoreLibrary(application, validation.backup)
-                if (result.success && result.restoredNovelUrls.isNotEmpty()) {
-                    autoRedownloadRestoredNovels(result.restoredNovelUrls)
-                }
-                refreshStorageSummary()
-                loadUpdateSettings()
-                _backupStatusMessage.value = if (result.success) {
-                    "✓ ${result.restoredNovelsCount} roman(s), ${result.restoredStatsCount} stat(s) restauré(s) !"
-                } else {
-                    result.message
-                }
-                onResult(result)
+                performRestore(jsonString, onResult)
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 val res = RestoreResult(false, 0, 0, 0, emptyList(), "Erreur : ${e.localizedMessage ?: e.message}")
                 _backupStatusMessage.value = res.message
@@ -646,5 +706,76 @@ class SettingsViewModel @Inject constructor(
                 _isProcessingBackup.value = false
             }
         }
+    }
+
+    private suspend fun performRestore(jsonString: String, onResult: (RestoreResult) -> Unit) {
+        val validation = backupManager.validateBackupJson(jsonString)
+        performValidatedRestore(validation, onResult)
+    }
+
+    private suspend fun performValidatedRestore(
+        validation: BackupValidationResult,
+        onResult: (RestoreResult) -> Unit
+    ) {
+        if (!validation.isValid || validation.backup == null) {
+            val res = RestoreResult(false, 0, 0, 0, emptyList(), validation.errorMessage ?: "JSON invalide.")
+            _backupStatusMessage.value = res.message
+            onResult(res)
+            return
+        }
+        _backupStatusMessage.value = "Restauration des données..."
+        val result = backupManager.restoreLibrary(application, validation.backup)
+        if (result.success && result.restoredNovelUrls.isNotEmpty()) {
+            autoRedownloadRestoredNovels(result.restoredNovelUrls)
+        }
+        refreshStorageSummary()
+        loadUpdateSettings()
+        _backupStatusMessage.value = if (result.success) {
+            "✓ ${result.restoredNovelsCount} roman(s), ${result.restoredStatsCount} stat(s) restauré(s) !"
+        } else {
+            result.message
+        }
+        onResult(result)
+    }
+
+    private class BoundedInputStream(
+        private val delegate: InputStream,
+        private val maxBytes: Long
+    ) : InputStream() {
+        private var bytesRead = 0L
+
+        private fun checkLimit(added: Int) {
+            if (added <= 0) return
+            bytesRead += added
+            if (bytesRead > maxBytes) {
+                throw IllegalArgumentException(
+                    "Fichier de sauvegarde trop volumineux (limite de ${maxBytes / (1024 * 1024)} Mo dépassée)."
+                )
+            }
+        }
+
+        override fun read(): Int {
+            val b = delegate.read()
+            if (b != -1) checkLimit(1)
+            return b
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            val n = delegate.read(b, off, len)
+            if (n > 0) checkLimit(n)
+            return n
+        }
+
+        override fun close() = delegate.close()
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        updateCheckJob?.cancel()
+    }
+
+    companion object {
+        private const val MAX_CLIPBOARD_BACKUP_BYTES = 512 * 1024 // 512 Ko (sécurité Binder Android)
+        private const val MAX_BACKUP_FILE_BYTES = 128L * 1024L * 1024L // 128 Mo max en streaming
     }
 }

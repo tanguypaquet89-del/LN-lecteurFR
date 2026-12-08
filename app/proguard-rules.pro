@@ -1,9 +1,14 @@
 # ProGuard & R8 Configuration for LN lecteurFR
 
-# Application data models & serialization
+# Application data models, Room entities, backups & dynamic parsers
 -keep class com.nahrahviing.lecteurnovel.data.model.** { *; }
--keep class com.nahrahviing.lecteurnovel.data.entity.** { *; }
--keepclassmembers class com.nahrahviing.lecteurnovel.data.model.** { *; }
+-keep class com.nahrahviing.lecteurnovel.data.local.** { *; }
+-keep class com.nahrahviing.lecteurnovel.data.backup.** { *; }
+-keep class com.nahrahviing.lecteurnovel.data.epub.** { *; }
+-keep class com.nahrahviing.lecteurnovel.data.network.parsers.dynamic.** { *; }
+-keep class com.nahrahviing.lecteurnovel.data.translation.** { *; }
+-keep class dev.ffmpegkit.llama.** { *; }
+-dontwarn dev.ffmpegkit.llama.**
 -keepclassmembers class * {
     @kotlinx.serialization.Serializable <fields>;
 }
@@ -37,8 +42,7 @@
     @com.google.api.client.util.Key <fields>;
 }
 
-# Google Play Services & Nearby Connections
--keep class com.google.android.gms.nearby.** { *; }
+# Google Play Services Auth
 -keep class com.google.android.gms.auth.** { *; }
 -dontwarn com.google.android.gms.**
 

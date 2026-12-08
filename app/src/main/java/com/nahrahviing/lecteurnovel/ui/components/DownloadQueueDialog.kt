@@ -21,6 +21,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.platform.testTag
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import coil.compose.AsyncImage
 import com.nahrahviing.lecteurnovel.util.DownloadQueueManager
 import com.nahrahviing.lecteurnovel.util.DownloadStatus
@@ -32,8 +34,8 @@ fun DownloadQueueDialog(
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
-    val tasks by DownloadQueueManager.tasks.collectAsState()
-    val activeCount by DownloadQueueManager.activeCount.collectAsState()
+    val tasks by DownloadQueueManager.tasks.collectAsStateWithLifecycle()
+    val activeCount by DownloadQueueManager.activeCount.collectAsStateWithLifecycle()
 
     var taskToDeleteFiles by remember { mutableStateOf<DownloadTask?>(null) }
 
@@ -85,7 +87,10 @@ fun DownloadQueueDialog(
                             }
                         }
 
-                        IconButton(onClick = onDismiss) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.testTag("download_queue_close_button")
+                        ) {
                             Icon(Icons.Default.Close, contentDescription = "Fermer")
                         }
                     }
@@ -127,7 +132,7 @@ fun DownloadQueueDialog(
                     }
                 }
 
-                Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
                 // Liste des tâches
                 if (tasks.isEmpty()) {
@@ -275,7 +280,12 @@ fun DownloadTaskItemCard(
                         }
 
                         Text(
-                            text = if (task.exportMode == "SEPARATE_CHAPTERS") "Fichiers séparés" else "Document unique",
+                            text = when (task.exportMode) {
+                                "SEPARATE_CHAPTERS" -> "Fichiers séparés"
+                                "IMPORTED_EPUB_SERIES" -> "Import EPUB (série)"
+                                "IMPORTED_EPUB" -> "Import EPUB"
+                                else -> "Document unique"
+                            },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontSize = 11.sp

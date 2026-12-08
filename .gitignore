@@ -1,5 +1,9 @@
 # Built application files
 *.apk
+!/apks/*.apk
+*_apk.zip
+/apk/
+!/apks/
 *.aar
 *.ap_
 *.aab

@@ -1,6 +1,6 @@
 {
   "name": "LN lecteurFR",
-  "description": "Lecteur et téléchargeur de webnovels et light novels depuis NovelFrance.fr et ChiReads, avec personnalisation avancée des polices, marges et lecteur hors ligne.",
+  "description": "Lecteur et téléchargeur de webnovels et light novels (14 plateformes + parseurs dynamiques), import/export EPUB/PDF/ODT/TXT, traduction & lissage IA 100 % hors-ligne et synchronisation Google Drive.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

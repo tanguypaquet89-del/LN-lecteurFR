@@ -1,5 +1,59 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">LN lecteurFR</string>
-    <string name="default_web_client_id">180793239921-au9s4k0ooe4h4gmn0170r1n61aovbjq2.apps.googleusercontent.com</string>
+
+    <!-- Navigation -->
+    <string name="nav_browser">Navigateur</string>
+    <string name="nav_library">Bibliothèque</string>
+    <string name="nav_profile">Profil</string>
+    <string name="nav_settings">Paramètres</string>
+
+    <!-- Common Actions -->
+    <string name="action_cancel">Annuler</string>
+    <string name="action_confirm">Confirmer</string>
+    <string name="action_save">Enregistrer</string>
+    <string name="action_delete">Supprimer</string>
+    <string name="action_close">Fermer</string>
+    <string name="action_back">Retour</string>
+    <string name="action_previous">Précédent</string>
+    <string name="action_next">Suivant</string>
+
+    <!-- Reader -->
+    <string name="reader_title_default">Lecteur</string>
+    <string name="reader_no_chapter">Aucun chapitre sélectionné</string>
+    <string name="reader_loading_chapter">Chargement du chapitre…</string>
+    <string name="reader_bookmarks">Marque-pages</string>
+    <string name="reader_toc">Table des matières</string>
+    <string name="reader_display_settings">Paramètres d\'affichage</string>
+
+    <!-- Library -->
+    <string name="library_title">Ma Bibliothèque</string>
+    <string name="library_tab_originals">Originaux</string>
+    <string name="library_tab_ai_translated">Traduits</string>
+    <string name="library_tab_ai_polished">Lissés</string>
+    <string name="library_search_placeholder">Rechercher un roman…</string>
+    <string name="library_empty_title">Aucun roman dans votre bibliothèque</string>
+    <string name="library_ai_empty_title">Aucun roman traduit par IA</string>
+    <string name="library_ai_empty_subtitle">Téléchargez d\'abord un roman original dans votre bibliothèque, puis lancez sa traduction locale (chapitre par chapitre ou complète). Chaque chapitre traduit est automatiquement enregistré hors-ligne ici.</string>
+    <string name="library_polished_empty_title">Aucun roman lissé par IA</string>
+    <string name="library_polished_empty_subtitle">Sélectionnez un roman déjà traduit en français dans vos Originaux et lancez son lissage local (LFM2.5-2.6B) pour corriger la syntaxe, la grammaire et les dialogues. Chaque chapitre lissé est automatiquement sauvegardé hors-ligne ici.</string>
+    <string name="library_go_to_originals">Voir les romans originaux</string>
+    <string name="library_open_browser">Ouvrir le navigateur</string>
+
+    <!-- Profile -->
+    <string name="profile_title">Profil &amp; Statistiques</string>
+    <string name="profile_reading_activity">Activité des 7 derniers jours</string>
+    <string name="profile_streak_days">Série de lecture</string>
+
+    <!-- Settings -->
+    <string name="settings_title">Paramètres</string>
+    <string name="settings_clear_cache">Vider le cache</string>
+    <string name="settings_local_ai_title">Traduction locale par IA (Optionnel)</string>
+
+    <!-- Local AI Translation & Polish -->
+    <string name="ai_action_stop">Arrêter</string>
+    <string name="ai_action_stopping">Arrêt…</string>
+    <string name="ai_menu_translate">Traduire par IA locale…</string>
+    <string name="ai_menu_polish">Lisser le texte FR (IA locale)…</string>
+    <string name="ai_menu_glossary">Bible / Glossaire du roman</string>
 </resources>

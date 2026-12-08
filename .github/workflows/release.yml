@@ -25,25 +25,45 @@ jobs:
           java-version: '17'
 
       - name: Setup Gradle
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 9.3.1
 
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew || true
+      - name: Run unit tests
+        run: gradle :app:testDebugUnitTest
 
-      - name: Build with Gradle
-        run: |
-          ./gradlew assembleRelease || ./gradlew assembleDebug
+      - name: Build Release APK
+        run: gradle :app:assembleRelease
 
-      - name: Find and rename APK
+      - name: Sign & Prepare Release APK
         id: find_apk
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          APK_PATH=$(find app/build/outputs/apk/ -name "*.apk" | head -n 1)
+          APK_PATH=$(find app/build/outputs/apk/release/ -name "*.apk" | head -n 1)
           if [ -z "$APK_PATH" ]; then
-            echo "No APK found in app/build/outputs/apk/"
+            echo "No release APK found in app/build/outputs/apk/release/"
             exit 1
           fi
-          cp "$APK_PATH" LN-lecteurFR-release.apk
-          echo "apk_path=LN-lecteurFR-release.apk" >> $GITHUB_OUTPUT
+          if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
+            echo "$KEYSTORE_BASE64" | base64 -d > release.keystore
+            APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner | sort -V | tail -n 1)
+            "$APKSIGNER" sign \
+              --ks release.keystore \
+              --ks-pass "pass:$KEYSTORE_PASSWORD" \
+              --ks-key-alias "$KEY_ALIAS" \
+              --key-pass "pass:${KEY_PASSWORD:-$KEYSTORE_PASSWORD}" \
+              --out LN-lecteurFR-release.apk \
+              "$APK_PATH"
+            rm -f release.keystore
+          else
+            echo "::warning::Release keystore secrets not set — publishing unsigned release APK."
+            cp "$APK_PATH" LN-lecteurFR-release.apk
+          fi
+          echo "apk_path=LN-lecteurFR-release.apk" >> "$GITHUB_OUTPUT"
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2

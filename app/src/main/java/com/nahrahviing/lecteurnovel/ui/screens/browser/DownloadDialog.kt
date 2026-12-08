@@ -18,6 +18,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.nahrahviing.lecteurnovel.data.model.NovelInfo
 import com.nahrahviing.lecteurnovel.util.DownloadQueueManager
 import com.nahrahviing.lecteurnovel.util.DownloadStatus
@@ -33,7 +34,7 @@ fun DownloadDialog(
 ) {
     val totalChapters = novel.chapters.size
 
-    val allTasks by DownloadQueueManager.tasks.collectAsState()
+    val allTasks by DownloadQueueManager.tasks.collectAsStateWithLifecycle()
     val activeTaskForThisNovel = remember(allTasks, novel.originalUrl) {
         allTasks.find {
             it.novelUrl == novel.originalUrl &&
@@ -251,7 +252,7 @@ fun DownloadDialog(
                     }
                 }
 
-                Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
                 // 2. Organisation des fichiers : Un seul fichier complet vs Un fichier par chapitre
                 Text(
@@ -310,7 +311,7 @@ fun DownloadDialog(
                     }
                 }
 
-                Divider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
 
                 // 3. Choix du format (EPUB / PDF / ODT / TXT)
                 Column(

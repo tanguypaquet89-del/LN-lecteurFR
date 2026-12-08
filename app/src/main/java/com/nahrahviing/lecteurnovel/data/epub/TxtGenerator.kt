@@ -28,7 +28,7 @@ object TxtGenerator {
         val outDir = File(context.getExternalFilesDir(null), "txts")
         if (!outDir.exists()) outDir.mkdirs()
 
-        val safeTitle = novel.title.replace(Regex("[^a-zA-Z0-9.-]"), "_").take(50)
+        val safeTitle = EpubGenerator.getSafeTitle(novel.title)
         val txtFile = destinationFile ?: File(outDir, "${safeTitle}.txt")
 
         OutputStreamWriter(FileOutputStream(txtFile), StandardCharsets.UTF_8).use { writer ->

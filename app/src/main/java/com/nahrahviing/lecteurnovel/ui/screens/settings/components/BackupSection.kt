@@ -12,6 +12,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -36,10 +37,6 @@ fun BackupSection(
     onRestoreDriveClick: () -> Unit,
     onBackupDriveClick: () -> Unit,
     onSyncAllEpubsClick: () -> Unit,
-    // P2P
-    onP2PReceiveClick: () -> Unit,
-    onP2PSendClick: () -> Unit,
-    // Local JSON
     onImportJsonClick: () -> Unit,
     onShareBackupClick: () -> Unit,
     onExportBackupClick: () -> Unit,
@@ -47,29 +44,13 @@ fun BackupSection(
 ) {
     Card(
         modifier = modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        )
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Icon(
-                        Icons.Default.CloudSync,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        "Synchronisation & Sauvegarde",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Icon(Icons.Default.CloudSync, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("Synchronisation & Sauvegarde", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
             }
             Spacer(modifier = Modifier.height(16.dp))
 
@@ -124,7 +105,6 @@ fun BackupSection(
 
                     HorizontalDivider(modifier = Modifier.padding(vertical = 6.dp), color = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
 
-                    // 1. Sauvegarde automatique sur le Drive
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -134,15 +114,11 @@ fun BackupSection(
                             Text("Sauvegarde automatique sur le Drive", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
                             Text("Sauvegarde votre bibliothèque toutes les 12h et après chaque téléchargement.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(
-                            checked = isAutoDriveBackupEnabled,
-                            onCheckedChange = onToggleAutoDriveBackup
-                        )
+                        Switch(checked = isAutoDriveBackupEnabled, onCheckedChange = onToggleAutoDriveBackup)
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // 2. Enregistrer automatiquement les EPUB
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -152,15 +128,11 @@ fun BackupSection(
                             Text("Enregistrer les EPUB sur Drive", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
                             Text("Téléverse automatiquement chaque roman EPUB généré ou mis à jour.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(
-                            checked = isAutoEpubSyncEnabled,
-                            onCheckedChange = onToggleAutoEpubSync
-                        )
+                        Switch(checked = isAutoEpubSyncEnabled, onCheckedChange = onToggleAutoEpubSync)
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
 
-                    // 3. Télécharger automatiquement après restauration
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
@@ -170,24 +142,16 @@ fun BackupSection(
                             Text("Auto-téléchargement après restauration", fontWeight = FontWeight.Medium, style = MaterialTheme.typography.bodyMedium)
                             Text("Télécharge en arrière-plan les chapitres manquants lors de l'import d'une sauvegarde.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
-                        Switch(
-                            checked = isAutoDownloadOnRestoreEnabled,
-                            onCheckedChange = onToggleAutoDownloadOnRestore
-                        )
+                        Switch(checked = isAutoDownloadOnRestoreEnabled, onCheckedChange = onToggleAutoDownloadOnRestore)
                     }
 
                     if (isProcessingBackup) {
                         Spacer(modifier = Modifier.height(8.dp))
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 4.dp),
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp
-                            )
+                            CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 backupStatusMessage ?: "Traitement en cours...",
@@ -199,29 +163,24 @@ fun BackupSection(
 
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    // Boutons d'actions manuelles
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         OutlinedButton(
                             onClick = onRestoreDriveClick,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).testTag("settings_drive_restore_button"),
                             enabled = !isProcessingBackup
-                        ) {
-                            Text("Restaurer", fontSize = 12.sp)
-                        }
+                        ) { Text("Restaurer", fontSize = 12.sp) }
                         Button(
                             onClick = onBackupDriveClick,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).testTag("settings_drive_backup_button"),
                             enabled = !isProcessingBackup
-                        ) {
-                            Text("Sauvegarder", fontSize = 12.sp)
-                        }
+                        ) { Text("Sauvegarder", fontSize = 12.sp) }
                     }
 
                     Spacer(modifier = Modifier.height(6.dp))
 
                     OutlinedButton(
                         onClick = onSyncAllEpubsClick,
-                        modifier = Modifier.fillMaxWidth(),
+                        modifier = Modifier.fillMaxWidth().testTag("settings_sync_epubs_button"),
                         enabled = !isProcessingBackup
                     ) {
                         Icon(Icons.Default.CloudSync, contentDescription = null, modifier = Modifier.size(18.dp))
@@ -233,15 +192,7 @@ fun BackupSection(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // Option 2: Transfert Local (P2P)
-            P2PSyncSection(
-                onReceiveClick = onP2PReceiveClick,
-                onSendClick = onP2PSendClick
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Option 3: Export Manuel JSON
+            // Option 2: Export Manuel JSON
             Surface(
                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.4f),
                 shape = RoundedCornerShape(8.dp),
@@ -257,17 +208,20 @@ fun BackupSection(
                     Text("Exportez ou importez un fichier de sauvegarde classique.", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     Spacer(modifier = Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                        OutlinedButton(onClick = onImportJsonClick) {
-                            Text("Importer")
-                        }
+                        OutlinedButton(
+                            modifier = Modifier.testTag("settings_import_json_button"),
+                            onClick = onImportJsonClick
+                        ) { Text("Importer") }
                         Row {
-                            OutlinedButton(onClick = onShareBackupClick) {
-                                Text("Partager")
-                            }
+                            OutlinedButton(
+                                modifier = Modifier.testTag("settings_share_json_button"),
+                                onClick = onShareBackupClick
+                            ) { Text("Partager") }
                             Spacer(modifier = Modifier.width(8.dp))
-                            Button(onClick = onExportBackupClick) {
-                                Text("Exporter")
-                            }
+                            Button(
+                                modifier = Modifier.testTag("settings_export_json_button"),
+                                onClick = onExportBackupClick
+                            ) { Text("Exporter") }
                         }
                     }
                 }

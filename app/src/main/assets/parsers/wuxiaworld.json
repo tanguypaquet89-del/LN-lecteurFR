@@ -2,33 +2,34 @@
   "id": "wuxiaworld",
   "name": "WuxiaWorld",
   "baseUrl": "https://www.wuxiaworld.com",
-  "version": 1,
+  "version": 2,
   "flag": "⚔️",
   "description": "Communauté Xianxia et Wuxia",
   "urlPatterns": [
     "wuxiaworld.com"
   ],
   "novelUrlPatterns": [
-    "/novel/"
+    "/novel/[^/?#]+/?$"
   ],
   "novelUrlExcludePatterns": [
+    "/novel/[^/]+/[^/]+",
     "/chapter/"
   ],
   "selectors": {
     "title": "h1, .novel-title",
     "author": ".author, .novel-author",
     "authorDefault": "Auteur WuxiaWorld",
-    "cover": ".novel-cover img, .cover img",
+    "cover": "img[src*='cdn.wuxiaworld.com/images/covers'], .novel-cover img, .cover img",
     "coverAttr": "src",
-    "synopsis": ".synopsis, .description",
+    "synopsis": ".fr-view, .synopsis, .description",
     "genres": ".genres a, .tags a",
     "chapters": {
-      "list": ".chapter-item a, a[href*='/novel/'][href*='/chapter']",
+      "list": ".chapter-item a, a[href*='/novel/'][href*='chapter']",
       "urlAttr": "href",
       "reverse": false
     },
     "content": {
-      "body": ".chapter-content p, #chapter-content p",
+      "body": ".chapter-content p, .fr-view p, #chapter-content p",
       "remove": [
         "script",
         "style",

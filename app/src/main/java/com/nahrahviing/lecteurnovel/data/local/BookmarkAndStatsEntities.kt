@@ -19,5 +19,13 @@ data class ReadingStatEntity(
     @PrimaryKey val novelUrl: String,
     val totalReadingTimeMinutes: Long = 0,
     val chaptersCompleted: Int = 0,
+    val maxChapterReached: Int = -1,
     val lastSessionDate: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "daily_reading")
+data class DailyReadingEntity(
+    @PrimaryKey val dateIso: String, // Format yyyy-MM-dd
+    val minutesRead: Long = 0L,
+    val chaptersRead: Int = 0
 )

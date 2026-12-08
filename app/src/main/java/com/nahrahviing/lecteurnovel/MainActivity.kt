@@ -13,8 +13,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Book
 import androidx.compose.material.icons.filled.Language
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,32 +22,35 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.navigation.NavGraph.Companion.findStartDestination
+import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.nahrahviing.lecteurnovel.ui.screens.browser.BrowserScreen
 import com.nahrahviing.lecteurnovel.ui.screens.library.LibraryScreen
+import com.nahrahviing.lecteurnovel.ui.screens.profile.ProfileScreen
 import com.nahrahviing.lecteurnovel.ui.screens.reader.ReaderScreen
 import com.nahrahviing.lecteurnovel.ui.screens.settings.SettingsScreen
-import com.nahrahviing.lecteurnovel.ui.screens.profile.ProfileScreen
 import com.nahrahviing.lecteurnovel.ui.theme.ChiReadsTheme
 import com.nahrahviing.lecteurnovel.ui.viewmodel.BrowserViewModel
 import com.nahrahviing.lecteurnovel.ui.viewmodel.LibraryViewModel
 import com.nahrahviing.lecteurnovel.ui.viewmodel.ReaderViewModel
 import com.nahrahviing.lecteurnovel.ui.viewmodel.SettingsViewModel
-
 import dagger.hilt.android.AndroidEntryPoint
 
-/**
- * Activité principale de l'application LecteurNovel.
- * Point d'entrée Android configuré avec Hilt pour l'injection de dépendances
- * et Jetpack Compose en mode bord à bord (edge-to-edge).
- */
+const val ROUTE_BROWSER = "browser"
+const val ROUTE_LIBRARY = "library"
+const val ROUTE_READER = "reader"
+const val ROUTE_PROFILE = "profile"
+const val ROUTE_SETTINGS = "settings"
+
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,12 +64,16 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-/**
- * Composant racine gérant la navigation, les permissions système et l'adaptation responsive.
- * - Sur smartphone / tablette en mode portrait : barre de navigation inférieure standard (NavigationBar)
- * - Sur grand écran en mode paysage (largeur >= 840dp) : barre latérale ergonomique (NavigationRail)
- * - Masquage automatique des barres de navigation lors de la lecture immersive plein écran (ReaderScreen).
- */
+private fun navigateToTab(navController: NavHostController, route: String) {
+    navController.navigate(route) {
+        popUpTo(navController.graph.findStartDestination().id) {
+            saveState = true
+        }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
 @Composable
 fun MainApp() {
     val context = LocalContext.current
@@ -76,7 +83,11 @@ fun MainApp() {
         ) { /* permission handled */ }
 
         LaunchedEffect(Unit) {
-            if (ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            if (ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
                 permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
@@ -84,27 +95,31 @@ fun MainApp() {
 
     val navController = rememberNavController()
     val navBackStackEntry by navController.currentBackStackEntryAsState()
-    val currentRoute = navBackStackEntry?.destination?.route ?: "library"
+    val currentRoute = navBackStackEntry?.destination?.route ?: ROUTE_BROWSER
 
     val browserViewModel: BrowserViewModel = hiltViewModel()
     val libraryViewModel: LibraryViewModel = hiltViewModel()
     val readerViewModel: ReaderViewModel = hiltViewModel()
     val settingsViewModel: SettingsViewModel = hiltViewModel()
 
+    val browserLabel = stringResource(R.string.nav_browser)
+    val libraryLabel = stringResource(R.string.nav_library)
+    val profileLabel = stringResource(R.string.nav_profile)
+    val settingsLabel = stringResource(R.string.nav_settings)
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isLandscape = maxWidth > maxHeight
-        // Activer le rail latéral uniquement en mode Paysage large (largeur >= 840dp)
         val useNavigationRail = isLandscape && maxWidth >= 840.dp
-        val is14InchTablet = maxWidth >= 1100.dp
 
         if (useNavigationRail) {
-            // Disposition grand écran en mode PAYSAGE
             Row(modifier = Modifier.fillMaxSize()) {
-                if (currentRoute != "reader") {
+                if (currentRoute != ROUTE_READER) {
                     NavigationRail(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)),
+                            .windowInsetsPadding(
+                                WindowInsets.safeDrawing.only(WindowInsetsSides.Start + WindowInsetsSides.Vertical)
+                            ),
                         containerColor = MaterialTheme.colorScheme.surface,
                         header = {
                             Column(
@@ -138,34 +153,38 @@ fun MainApp() {
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             NavigationRailItem(
-                                selected = currentRoute == "browser",
-                                onClick = { navController.navigate("browser") { launchSingleTop = true; restoreState = true } },
-                                icon = { Icon(Icons.Default.Language, contentDescription = "Navigateur") },
-                                label = { Text("Navigateur") },
+                                modifier = Modifier.testTag("nav_browser"),
+                                selected = currentRoute == ROUTE_BROWSER,
+                                onClick = { navigateToTab(navController, ROUTE_BROWSER) },
+                                icon = { Icon(Icons.Default.Language, contentDescription = browserLabel) },
+                                label = { Text(browserLabel) },
                                 alwaysShowLabel = true
                             )
                             Spacer(modifier = Modifier.height(20.dp))
                             NavigationRailItem(
-                                selected = currentRoute == "library",
-                                onClick = { navController.navigate("library") { launchSingleTop = true; restoreState = true } },
-                                icon = { Icon(Icons.Default.Book, contentDescription = "Bibliothèque") },
-                                label = { Text("Bibliothèque") },
+                                modifier = Modifier.testTag("nav_library"),
+                                selected = currentRoute == ROUTE_LIBRARY,
+                                onClick = { navigateToTab(navController, ROUTE_LIBRARY) },
+                                icon = { Icon(Icons.Default.Book, contentDescription = libraryLabel) },
+                                label = { Text(libraryLabel) },
                                 alwaysShowLabel = true
                             )
                             Spacer(modifier = Modifier.height(20.dp))
                             NavigationRailItem(
-                                selected = currentRoute == "profile",
-                                onClick = { navController.navigate("profile") { launchSingleTop = true; restoreState = true } },
-                                icon = { Icon(Icons.Default.Person, contentDescription = "Profil") },
-                                label = { Text("Profil") },
+                                modifier = Modifier.testTag("nav_profile"),
+                                selected = currentRoute == ROUTE_PROFILE,
+                                onClick = { navigateToTab(navController, ROUTE_PROFILE) },
+                                icon = { Icon(Icons.Default.Person, contentDescription = profileLabel) },
+                                label = { Text(profileLabel) },
                                 alwaysShowLabel = true
                             )
                             Spacer(modifier = Modifier.height(20.dp))
                             NavigationRailItem(
-                                selected = currentRoute == "settings",
-                                onClick = { navController.navigate("settings") { launchSingleTop = true; restoreState = true } },
-                                icon = { Icon(Icons.Default.Settings, contentDescription = "Paramètres") },
-                                label = { Text("Paramètres") },
+                                modifier = Modifier.testTag("nav_settings"),
+                                selected = currentRoute == ROUTE_SETTINGS,
+                                onClick = { navigateToTab(navController, ROUTE_SETTINGS) },
+                                icon = { Icon(Icons.Default.Settings, contentDescription = settingsLabel) },
+                                label = { Text(settingsLabel) },
                                 alwaysShowLabel = true
                             )
                         }
@@ -187,37 +206,40 @@ fun MainApp() {
                 }
             }
         } else {
-            // Disposition en mode PORTRAIT (Smartphone et Tablettes jusqu'à 14" tenues verticalement)
             Scaffold(
                 bottomBar = {
-                    if (currentRoute != "reader") {
+                    if (currentRoute != ROUTE_READER) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface,
                             tonalElevation = 4.dp
                         ) {
                             NavigationBarItem(
-                                selected = currentRoute == "browser",
-                                onClick = { navController.navigate("browser") { launchSingleTop = true; restoreState = true } },
-                                icon = { Icon(Icons.Default.Language, contentDescription = "Navigateur") },
-                                label = { Text("Navigateur") }
+                                modifier = Modifier.testTag("nav_browser"),
+                                selected = currentRoute == ROUTE_BROWSER,
+                                onClick = { navigateToTab(navController, ROUTE_BROWSER) },
+                                icon = { Icon(Icons.Default.Language, contentDescription = browserLabel) },
+                                label = { Text(browserLabel) }
                             )
                             NavigationBarItem(
-                                selected = currentRoute == "library",
-                                onClick = { navController.navigate("library") { launchSingleTop = true; restoreState = true } },
-                                icon = { Icon(Icons.Default.Book, contentDescription = "Bibliothèque") },
-                                label = { Text("Bibliothèque") }
+                                modifier = Modifier.testTag("nav_library"),
+                                selected = currentRoute == ROUTE_LIBRARY,
+                                onClick = { navigateToTab(navController, ROUTE_LIBRARY) },
+                                icon = { Icon(Icons.Default.Book, contentDescription = libraryLabel) },
+                                label = { Text(libraryLabel) }
                             )
                             NavigationBarItem(
-                                selected = currentRoute == "profile",
-                                onClick = { navController.navigate("profile") { launchSingleTop = true; restoreState = true } },
-                                icon = { Icon(Icons.Default.Person, contentDescription = "Profil") },
-                                label = { Text("Profil") }
+                                modifier = Modifier.testTag("nav_profile"),
+                                selected = currentRoute == ROUTE_PROFILE,
+                                onClick = { navigateToTab(navController, ROUTE_PROFILE) },
+                                icon = { Icon(Icons.Default.Person, contentDescription = profileLabel) },
+                                label = { Text(profileLabel) }
                             )
                             NavigationBarItem(
-                                selected = currentRoute == "settings",
-                                onClick = { navController.navigate("settings") { launchSingleTop = true; restoreState = true } },
-                                icon = { Icon(Icons.Default.Settings, contentDescription = "Paramètres") },
-                                label = { Text("Paramètres") }
+                                modifier = Modifier.testTag("nav_settings"),
+                                selected = currentRoute == ROUTE_SETTINGS,
+                                onClick = { navigateToTab(navController, ROUTE_SETTINGS) },
+                                icon = { Icon(Icons.Default.Settings, contentDescription = settingsLabel) },
+                                label = { Text(settingsLabel) }
                             )
                         }
                     }
@@ -243,52 +265,52 @@ fun MainApp() {
 
 @Composable
 private fun AppNavHost(
-    navController: androidx.navigation.NavHostController,
+    navController: NavHostController,
     browserViewModel: BrowserViewModel,
     libraryViewModel: LibraryViewModel,
     readerViewModel: ReaderViewModel,
     settingsViewModel: SettingsViewModel
 ) {
-    NavHost(navController = navController, startDestination = "browser") {
-        composable("browser") {
+    NavHost(navController = navController, startDestination = ROUTE_BROWSER) {
+        composable(ROUTE_BROWSER) {
             BrowserScreen(
                 viewModel = browserViewModel,
-                onNavigateToLibrary = {
-                    navController.navigate("library") { launchSingleTop = true; restoreState = true }
+                onNavigateToLibrary = { navigateToTab(navController, ROUTE_LIBRARY) },
+                onOpenReader = { novelUrl, chapterIndex ->
+                    readerViewModel.openReader(novelUrl, chapterIndex)
+                    navController.navigate(ROUTE_READER)
                 }
             )
         }
-        composable("library") {
+        composable(ROUTE_LIBRARY) {
             LibraryScreen(
                 viewModel = libraryViewModel,
-                onNavigateToBrowser = {
-                    navController.navigate("browser") { launchSingleTop = true; restoreState = true }
-                },
+                onNavigateToBrowser = { navigateToTab(navController, ROUTE_BROWSER) },
                 onOpenReader = { novel ->
                     readerViewModel.openReader(novel)
-                    navController.navigate("reader")
-                }
+                    navController.navigate(ROUTE_READER)
+                },
+                onNavigateToSettings = { navigateToTab(navController, ROUTE_SETTINGS) }
             )
         }
-        composable("reader") {
+        composable(ROUTE_READER) {
             ReaderScreen(
                 viewModel = readerViewModel,
-                onNavigateBack = {
+                onNavigateBack = { navController.popBackStack() },
+                onNavigateToSettings = {
                     navController.popBackStack()
+                    navigateToTab(navController, ROUTE_SETTINGS)
                 }
             )
         }
-        composable("profile") {
+        composable(ROUTE_PROFILE) {
             ProfileScreen(
-                viewModel = readerViewModel,
                 libraryViewModel = libraryViewModel,
                 settingsViewModel = settingsViewModel,
-                onNavigateToSettings = {
-                    navController.navigate("settings") { launchSingleTop = true; restoreState = true }
-                }
+                onNavigateToSettings = { navigateToTab(navController, ROUTE_SETTINGS) }
             )
         }
-        composable("settings") {
+        composable(ROUTE_SETTINGS) {
             SettingsScreen(viewModel = settingsViewModel)
         }
     }

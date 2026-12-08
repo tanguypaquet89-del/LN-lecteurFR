@@ -11,6 +11,7 @@ import com.nahrahviing.lecteurnovel.data.sync.GoogleDriveSyncManager
 import com.nahrahviing.lecteurnovel.util.DrivePreferences
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -40,9 +41,10 @@ class AutoDriveBackupWorker @AssistedInject constructor(
             return@withContext Result.success()
         }
 
+        var tempBackupFile: File? = null
         try {
-            // 1. Sauvegarder la base de données de la bibliothèque (JSON)
             val backupFile = backupManager.exportBackupToCacheFile(context)
+            tempBackupFile = backupFile
             val backupResult = googleDriveSyncManager.uploadBackupToDrive(context, account, backupFile)
 
             if (!backupResult.isSuccess) {
@@ -52,7 +54,6 @@ class AutoDriveBackupWorker @AssistedInject constructor(
             }
 
             var epubsSynced = 0
-            // 2. Synchroniser les fichiers EPUB si l'option est activée
             if (DrivePreferences.isAutoEpubSyncEnabled(context)) {
                 val savedNovels = novelRepository.getAllSavedNovelsSync()
                 val epubsToSync = mutableListOf<Pair<String, File>>()
@@ -67,14 +68,16 @@ class AutoDriveBackupWorker @AssistedInject constructor(
                     }
                 }
 
-                // Vérifier également le dossier standard des epubs
-                val epubsDir = File(context.filesDir, "epubs")
-                if (epubsDir.exists() && epubsDir.isDirectory) {
-                    epubsDir.listFiles()?.forEach { file ->
-                        if (file.isFile && file.name.endsWith(".epub", ignoreCase = true)) {
-                            val title = file.nameWithoutExtension
-                            if (epubsToSync.none { it.second.absolutePath == file.absolutePath }) {
-                                epubsToSync.add(title to file)
+                // Scanner les répertoires externes contenant des EPUB générés ou importés
+                for (subDirName in listOf("epubs", "imported_epubs")) {
+                    val epubsDir = File(context.getExternalFilesDir(null), subDirName)
+                    if (epubsDir.exists() && epubsDir.isDirectory) {
+                        epubsDir.walkTopDown().forEach { file ->
+                            if (file.isFile && file.name.endsWith(".epub", ignoreCase = true)) {
+                                val title = file.nameWithoutExtension
+                                if (epubsToSync.none { it.second.absolutePath == file.absolutePath }) {
+                                    epubsToSync.add(title to file)
+                                }
                             }
                         }
                     }
@@ -94,9 +97,13 @@ class AutoDriveBackupWorker @AssistedInject constructor(
 
             DrivePreferences.setLastBackupInfo(context, System.currentTimeMillis(), statusMsg)
             Result.success()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             DrivePreferences.setLastBackupInfo(context, System.currentTimeMillis(), "Échec : ${e.message}")
             Result.retry()
+        } finally {
+            runCatching { tempBackupFile?.delete() }
         }
     }
 }

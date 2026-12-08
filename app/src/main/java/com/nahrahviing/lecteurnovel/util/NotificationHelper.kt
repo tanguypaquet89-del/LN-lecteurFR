@@ -20,7 +20,6 @@ object NotificationHelper {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
-            // Canal pour les téléchargements (importance LOW pour éviter les bips répétés à chaque % de progression)
             val downloadChannel = NotificationChannel(
                 CHANNEL_DOWNLOADS_ID,
                 "Téléchargements",
@@ -31,7 +30,6 @@ object NotificationHelper {
                 setShowBadge(false)
             }
 
-            // Canal pour les alertes de nouveaux chapitres
             val updateChannel = NotificationChannel(
                 CHANNEL_UPDATES_ID,
                 "Nouveaux chapitres",
@@ -110,6 +108,89 @@ object NotificationHelper {
         val notification = NotificationCompat.Builder(context, CHANNEL_DOWNLOADS_ID)
             .setContentTitle("Téléchargement terminé")
             .setContentText("$novelTitle a été téléchargé avec succès.")
+            .setSmallIcon(R.drawable.ic_download_done)
+            .setAutoCancel(true)
+            .setContentIntent(openAppPendingIntent)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .build()
+
+        val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        notificationManager.notify(notificationId, notification)
+    }
+
+    fun createAiTaskNotification(
+        context: Context,
+        isPolish: Boolean,
+        novelTitle: String,
+        progress: Int,
+        max: Int,
+        statusText: String,
+        cancelPendingIntent: PendingIntent? = null
+    ): Notification {
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openAppPendingIntent = PendingIntent.getActivity(
+            context,
+            2,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val isIndeterminate = max <= 0
+        val percentage = if (max > 0) ((progress.toFloat() / max.toFloat()) * 100).toInt() else 0
+        val contentSubtext = if (!isIndeterminate) "$percentage%" else ""
+        val prefix = if (isPolish) "Lissage IA" else "Traduction IA"
+
+        val builder = NotificationCompat.Builder(context, CHANNEL_DOWNLOADS_ID)
+            .setContentTitle("$prefix : $novelTitle")
+            .setContentText(statusText)
+            .setSubText(contentSubtext)
+            .setSmallIcon(R.drawable.ic_download_notification)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(openAppPendingIntent)
+            .setProgress(if (isIndeterminate) 0 else max, progress, isIndeterminate)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+
+        if (cancelPendingIntent != null) {
+            builder.addAction(
+                android.R.drawable.ic_menu_close_clear_cancel,
+                "Arrêter",
+                cancelPendingIntent
+            )
+        }
+
+        return builder.build()
+    }
+
+    fun showAiTaskCompleteNotification(
+        context: Context,
+        isPolish: Boolean,
+        novelTitle: String,
+        completedCount: Int,
+        skippedCount: Int = 0,
+        notificationId: Int
+    ) {
+        val openAppIntent = Intent(context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val openAppPendingIntent = PendingIntent.getActivity(
+            context,
+            3,
+            openAppIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val title = if (isPolish) "Lissage IA terminé" else "Traduction IA terminée"
+        val verb = if (isPolish) "lissé(s)" else "traduit(s)"
+        val skippedSuffix = if (skippedCount > 0) " ($skippedCount ignoré(s) hors-ligne)" else ""
+        val body = "$novelTitle : $completedCount chapitre(s) $verb hors-ligne$skippedSuffix."
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_DOWNLOADS_ID)
+            .setContentTitle(title)
+            .setContentText(body)
             .setSmallIcon(R.drawable.ic_download_done)
             .setAutoCancel(true)
             .setContentIntent(openAppPendingIntent)

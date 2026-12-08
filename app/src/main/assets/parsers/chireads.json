@@ -2,7 +2,7 @@
   "id": "chireads",
   "name": "ChiReads",
   "baseUrl": "https://chireads.com",
-  "version": 1,
+  "version": 2,
   "flag": "🇨🇳",
   "description": "Romans chinois et asiatiques traduits en français",
   "urlPatterns": [
@@ -10,13 +10,13 @@
   ],
   "novelUrlPatterns": [
     "/category/translatedtales/",
-    "/category/original/",
-    "/category/"
+    "/category/original/"
   ],
   "novelUrlExcludePatterns": [
     "^https?://(www\\.)?chireads\\.com/?$",
     "/category/translatedtales/?$",
     "/category/original/?$",
+    "/category/chiviews",
     "/page/"
   ],
   "selectors": {
@@ -35,9 +35,11 @@
       "reverse": false
     },
     "content": {
-      "body": ".refresh-detail-content p, .entry-content p, .post-content p",
+      "body": "#content p, .refresh-detail-content p, div.reading-content p",
       "remove": [
         ".ads",
+        ".sharedaddy",
+        ".chapter-nav",
         "script",
         "style",
         ".social-share"

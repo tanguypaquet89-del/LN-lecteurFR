@@ -27,8 +27,10 @@ fun StorageSettingsCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             storageSummary?.let { summary ->
-                Text("Romans enregistrés : ${summary.downloadedNovelsCount}")
-                Text("Taille des fichiers EPUB : ${String.format("%.2f", summary.epubFilesSizeMB)} Mo")
+                Text("Romans originaux : ${summary.downloadedNovelsCount} (${String.format("%.2f", summary.epubFilesSizeMB)} Mo)")
+                Text("Romans traduits par IA : ${summary.aiTranslatedNovelsCount} (${String.format("%.2f", summary.aiTranslatedFilesSizeMB)} Mo)")
+                Text("Romans lissés par IA : ${summary.aiPolishedNovelsCount} (${String.format("%.2f", summary.aiPolishedFilesSizeMB)} Mo)")
+                Text("Modèles IA locaux (Hugging Face) : ${String.format("%.2f", summary.localModelsSizeMB)} Mo")
                 Text("Cache temporaire : ${String.format("%.2f", summary.cacheSizeMB)} Mo")
                 Text("Total utilisé : ${String.format("%.2f", summary.totalAppStorageMB)} Mo", fontWeight = FontWeight.Bold)
             }

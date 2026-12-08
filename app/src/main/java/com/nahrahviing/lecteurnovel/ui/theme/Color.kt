@@ -13,6 +13,9 @@ val Teal40 = Color(0xFF00796B)
 val Amber80 = Color(0xFFFFD54F)
 val Amber40 = Color(0xFFFF8F00)
 
+val RubyAccentColor = Color(0xFFE11D48)
+val RubyAccentLight = Color(0xFFFFF1F2)
+
 // Themes pour le lecteur
 val LightReaderBackground = Color(0xFFFFFFFF)
 val LightReaderSurface = Color(0xFFF5F5F5)

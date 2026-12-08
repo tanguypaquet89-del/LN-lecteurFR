@@ -1,7 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
-<paths
-  xmlns:android="http://schemas.android.com/apk/res/android">
+<paths xmlns:android="http://schemas.android.com/apk/res/android">
     <files-path name="epubs" path="epubs/" />
     <external-files-path name="ext_epubs" path="epubs/" />
+    <external-files-path name="ext_imported_epubs" path="imported_epubs/" />
+    <external-files-path name="ext_pdfs" path="pdfs/" />
+    <external-files-path name="ext_odts" path="odts/" />
+    <external-files-path name="ext_txts" path="txts/" />
+    <external-files-path name="ext_translated_ai" path="translated_ai/" />
+    <external-files-path name="ext_polished_ai" path="polished_ai/" />
     <cache-path name="cache_epubs" path="." />
 </paths>

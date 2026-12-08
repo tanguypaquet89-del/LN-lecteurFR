@@ -4,13 +4,110 @@ import com.nahrahviing.lecteurnovel.data.model.Chapter
 import com.nahrahviing.lecteurnovel.data.model.NovelInfo
 import com.nahrahviing.lecteurnovel.data.network.parsers.SiteParser
 import com.nahrahviing.lecteurnovel.data.util.NovelContentCleaner
+import com.nahrahviing.lecteurnovel.util.NetworkUtils
+import com.nahrahviing.lecteurnovel.util.WebViewHtmlFetcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 
 class DynamicNovelParser(
     val config: DynamicParserConfig
 ) : SiteParser {
+
+    companion object {
+        internal val BLOCKED_CUSTOM_HEADERS = setOf(
+            "host", "cookie", "authorization", "proxy-authorization", "content-length", "transfer-encoding"
+        )
+
+        internal fun filterSafeHeaders(headers: Map<String, String>): Map<String, String> {
+            return headers.filterKeys { key ->
+                val clean = key.trim().lowercase()
+                clean.isNotEmpty() && clean !in BLOCKED_CUSTOM_HEADERS && !clean.contains('\r') && !clean.contains('\n')
+            }.filterValues { value ->
+                !value.contains('\r') && !value.contains('\n')
+            }
+        }
+
+        /**
+         * Découpe une liste de sélecteurs CSS séparés par des virgules de premier niveau
+         * (en ignorant les virgules à l'intérieur des parenthèses, crochets ou guillemets).
+         */
+        internal fun splitTopLevelSelectors(selector: String): List<String> {
+            val result = mutableListOf<String>()
+            val current = StringBuilder()
+            var parenDepth = 0
+            var bracketDepth = 0
+            var quoteChar: Char? = null
+
+            for (ch in selector) {
+                when {
+                    quoteChar != null -> {
+                        current.append(ch)
+                        if (ch == quoteChar) quoteChar = null
+                    }
+                    ch == '\'' || ch == '"' -> {
+                        quoteChar = ch
+                        current.append(ch)
+                    }
+                    ch == '(' -> {
+                        parenDepth++
+                        current.append(ch)
+                    }
+                    ch == ')' -> {
+                        if (parenDepth > 0) parenDepth--
+                        current.append(ch)
+                    }
+                    ch == '[' -> {
+                        bracketDepth++
+                        current.append(ch)
+                    }
+                    ch == ']' -> {
+                        if (bracketDepth > 0) bracketDepth--
+                        current.append(ch)
+                    }
+                    ch == ',' && parenDepth == 0 && bracketDepth == 0 -> {
+                        val s = current.toString().trim()
+                        if (s.isNotEmpty()) result.add(s)
+                        current.setLength(0)
+                    }
+                    else -> current.append(ch)
+                }
+            }
+            val last = current.toString().trim()
+            if (last.isNotEmpty()) result.add(last)
+            return result
+        }
+
+        /**
+         * Évalue les sélecteurs séparés par virgule par ordre de priorité :
+         * retourne les éléments du premier sélecteur qui produit au moins un texte non vide.
+         */
+        internal fun selectFirstMatchingElements(doc: Document, selectorList: String): List<org.jsoup.nodes.Element> {
+            val candidates = splitTopLevelSelectors(selectorList)
+            for (candidate in candidates) {
+                val matched = runCatching { doc.select(candidate) }.getOrNull() ?: continue
+                if (matched.any { it.text().trim().isNotBlank() }) {
+                    return matched
+                }
+            }
+            return emptyList()
+        }
+    }
+
+    private val compiledExcludePatterns: List<Pair<String, Regex?>> = config.novelUrlExcludePatterns.map { pattern ->
+        val regex = if (DynamicParserManager.isSafeRegexPattern(pattern)) {
+            runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull()
+        } else null
+        pattern.lowercase() to regex
+    }
+
+    private val compiledNovelPatterns: List<Pair<String, Regex?>> = config.novelUrlPatterns.map { pattern ->
+        val regex = if (DynamicParserManager.isSafeRegexPattern(pattern)) {
+            runCatching { Regex(pattern, RegexOption.IGNORE_CASE) }.getOrNull()
+        } else null
+        pattern.lowercase() to regex
+    }
 
     override val name: String get() = config.name
     override val baseUrl: String get() = config.baseUrl
@@ -25,41 +122,54 @@ class DynamicNovelParser(
         if (!canParse(lower)) return false
 
         // Vérifier les exclusions
-        for (exclude in config.novelUrlExcludePatterns) {
-            try {
-                if (Regex(exclude, RegexOption.IGNORE_CASE).containsMatchIn(lower)) {
-                    return false
-                }
-            } catch (_: Exception) {
-                if (lower.contains(exclude.lowercase())) return false
+        for ((literal, regex) in compiledExcludePatterns) {
+            if (regex != null) {
+                if (regex.containsMatchIn(lower)) return false
+            } else if (lower.contains(literal)) {
+                return false
             }
         }
 
         // Si des patterns spécifiques sont définis, vérifier correspondance
-        if (config.novelUrlPatterns.isNotEmpty()) {
-            return config.novelUrlPatterns.any { pattern ->
-                try {
-                    Regex(pattern, RegexOption.IGNORE_CASE).containsMatchIn(lower) || lower.contains(pattern.lowercase())
-                } catch (_: Exception) {
-                    lower.contains(pattern.lowercase())
-                }
+        if (compiledNovelPatterns.isNotEmpty()) {
+            return compiledNovelPatterns.any { (literal, regex) ->
+                (regex != null && regex.containsMatchIn(lower)) || lower.contains(literal)
             }
         }
 
         return true
     }
 
+    private suspend fun fetchDocument(url: String): Document {
+        val effectiveUserAgent = config.userAgent.trim().ifBlank { NetworkUtils.DEFAULT_USER_AGENT }
+        val directDoc = runCatching {
+            val conn = Jsoup.connect(url)
+                .userAgent(effectiveUserAgent)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .timeout(15000)
+            filterSafeHeaders(config.headers).forEach { (k, v) -> conn.header(k, v) }
+            NetworkUtils.getCookiesForUrl(url)?.let { conn.header("Cookie", it) }
+            conn.get()
+        }.getOrNull()
+
+        if (directDoc != null && !WebViewHtmlFetcher.looksLikeBotChallenge(directDoc.outerHtml())) {
+            return directDoc
+        }
+
+        val webViewHtml = WebViewHtmlFetcher.fetchHtml(url)
+        if (!webViewHtml.isNullOrBlank() && !WebViewHtmlFetcher.looksLikeBotChallenge(webViewHtml)) {
+            return Jsoup.parse(webViewHtml, url)
+        }
+
+        return directDoc ?: throw IllegalStateException("Impossible de charger $url")
+    }
+
     override suspend fun extractNovel(url: String, html: String?): NovelInfo? = withContext(Dispatchers.IO) {
         try {
-            val doc = if (html != null && html.isNotBlank()) {
+            val doc = if (html != null && html.isNotBlank() && !WebViewHtmlFetcher.looksLikeBotChallenge(html)) {
                 Jsoup.parse(html, url)
             } else {
-                val conn = Jsoup.connect(url)
-                    .userAgent(config.userAgent)
-                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                    .timeout(15000)
-                config.headers.forEach { (k, v) -> conn.header(k, v) }
-                conn.get()
+                fetchDocument(url)
             }
 
             // Titre
@@ -90,12 +200,16 @@ class DynamicNovelParser(
                 coverUrl = doc.select("meta[property='og:image']").firstOrNull()?.attr("content") ?: ""
             }
 
-            // Synopsis
+            // Synopsis (priorité par groupe de sélecteurs pour éviter les doublons parent/enfant)
             var synopsis = ""
             config.synopsisSelector?.let { sel ->
-                val synopsisElements = doc.select(sel)
+                val synopsisElements = selectFirstMatchingElements(doc, sel)
                 if (synopsisElements.isNotEmpty()) {
-                    synopsis = synopsisElements.joinToString("\n\n") { it.text().trim() }.trim()
+                    synopsis = synopsisElements.map { it.text().trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                        .joinToString("\n\n")
+                        .trim()
                 }
             }
             if (synopsis.isBlank()) {
@@ -144,34 +258,43 @@ class DynamicNovelParser(
         }
     }
 
+    internal fun extractChapterTextFromDocument(doc: Document, novelTitle: String): String {
+        val workingDoc = doc.clone()
+        // Supprimer les éléments indésirables (pubs, scripts, styles)
+        for (removeSel in config.contentRemoveSelectors) {
+            runCatching { workingDoc.select(removeSel).remove() }
+        }
+
+        val paragraphs = selectFirstMatchingElements(workingDoc, config.contentSelector)
+        val contentBuilder = StringBuilder()
+        for (p in paragraphs) {
+            val text = p.text().trim()
+            if (text.isNotBlank()) {
+                contentBuilder.append(text).append("\n\n")
+            }
+        }
+
+        val raw = contentBuilder.toString()
+        return if (config.contentCleanTitle) {
+            NovelContentCleaner.cleanToPlainText(raw, novelTitle)
+        } else {
+            raw.trim()
+        }
+    }
+
     override suspend fun fetchChapterContent(url: String, novelTitle: String): String = withContext(Dispatchers.IO) {
         try {
-            val conn = Jsoup.connect(url)
-                .userAgent(config.userAgent)
-                .timeout(15000)
-            config.headers.forEach { (k, v) -> conn.header(k, v) }
-            val doc = conn.get()
+            val doc = fetchDocument(url)
+            var cleaned = extractChapterTextFromDocument(doc, novelTitle)
 
-            // Supprimer les éléments indésirables (pubs, scripts, styles)
-            for (removeSel in config.contentRemoveSelectors) {
-                doc.select(removeSel).remove()
-            }
-
-            val paragraphs = doc.select(config.contentSelector)
-            val contentBuilder = StringBuilder()
-            for (p in paragraphs) {
-                val text = p.text().trim()
-                if (text.isNotBlank()) {
-                    contentBuilder.append(text).append("\n\n")
+            // Repli WebView pour les sites SPA (ex: WuxiaWorld) dont le contenu est hydraté en JS
+            if (cleaned.isBlank()) {
+                val webViewHtml = WebViewHtmlFetcher.fetchHtml(url)
+                if (!webViewHtml.isNullOrBlank() && !WebViewHtmlFetcher.looksLikeBotChallenge(webViewHtml)) {
+                    cleaned = extractChapterTextFromDocument(Jsoup.parse(webViewHtml, url), novelTitle)
                 }
             }
-
-            val raw = contentBuilder.toString()
-            if (config.contentCleanTitle) {
-                NovelContentCleaner.cleanToPlainText(raw, novelTitle)
-            } else {
-                raw
-            }
+            cleaned
         } catch (e: Exception) {
             "Erreur lors de la récupération du chapitre: ${e.localizedMessage}"
         }

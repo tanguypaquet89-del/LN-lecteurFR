@@ -1,26 +1,32 @@
 package com.nahrahviing.lecteurnovel.ui.components
 
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.result.contract.ActivityResultContract
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Save
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.nahrahviing.lecteurnovel.R
+import com.nahrahviing.lecteurnovel.data.epub.EpubGenerator
 import com.nahrahviing.lecteurnovel.data.epub.ExportFormat
 import com.nahrahviing.lecteurnovel.data.local.SavedNovelEntity
 import com.nahrahviing.lecteurnovel.data.repository.NovelRepository
@@ -28,7 +34,20 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.io.FileOutputStream
+
+private class CreateDocumentWithMimeTypeContract : ActivityResultContract<Pair<String, String>, Uri?>() {
+    override fun createIntent(context: Context, input: Pair<String, String>): Intent {
+        return Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+            addCategory(Intent.CATEGORY_OPENABLE)
+            type = input.second
+            putExtra(Intent.EXTRA_TITLE, input.first)
+        }
+    }
+
+    override fun parseResult(resultCode: Int, intent: Intent?): Uri? {
+        return if (resultCode == Activity.RESULT_OK) intent?.data else null
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -46,18 +65,18 @@ fun ExportNovelDialog(
     var statusText by remember { mutableStateOf("") }
     var tempExportedFile by remember { mutableStateOf<File?>(null) }
 
-    // Launcher pour enregistrer dans les documents de l'utilisateur
     val saveDocumentLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.CreateDocument(selectedFormat.mimeType)
+        contract = CreateDocumentWithMimeTypeContract()
     ) { uri: Uri? ->
-        if (uri != null && tempExportedFile != null) {
+        val fileToSave = tempExportedFile
+        if (uri != null && fileToSave != null) {
             coroutineScope.launch {
                 try {
                     isExporting = true
                     statusText = "Enregistrement du fichier..."
                     withContext(Dispatchers.IO) {
                         context.contentResolver.openOutputStream(uri)?.use { out ->
-                            tempExportedFile!!.inputStream().use { input ->
+                            fileToSave.inputStream().use { input ->
                                 input.copyTo(out)
                             }
                         }
@@ -70,6 +89,8 @@ fun ExportNovelDialog(
                     isExporting = false
                 }
             }
+        } else {
+            isExporting = false
         }
     }
 
@@ -117,7 +138,6 @@ fun ExportNovelDialog(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                // Info roman
                 Surface(
                     color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
                     shape = RoundedCornerShape(8.dp),
@@ -143,13 +163,13 @@ fun ExportNovelDialog(
                     fontWeight = FontWeight.SemiBold
                 )
 
-                // Choix des formats (EPUB, PDF, ODT, TXT)
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     ExportFormat.entries.forEach { fmt ->
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(8.dp)),
+                                .clip(RoundedCornerShape(8.dp))
+                                .testTag("export_format_${fmt.extension}"),
                             color = if (selectedFormat == fmt) {
                                 MaterialTheme.colorScheme.primaryContainer
                             } else {
@@ -204,8 +224,8 @@ fun ExportNovelDialog(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                // Bouton Partager
                 OutlinedButton(
+                    modifier = Modifier.testTag("export_share_button"),
                     onClick = {
                         coroutineScope.launch {
                             try {
@@ -229,8 +249,8 @@ fun ExportNovelDialog(
                     Text("Partager")
                 }
 
-                // Bouton Enregistrer sous
                 Button(
+                    modifier = Modifier.testTag("export_save_button"),
                     onClick = {
                         coroutineScope.launch {
                             try {
@@ -240,8 +260,8 @@ fun ExportNovelDialog(
                                     repository.exportSavedNovel(novel, selectedFormat)
                                 }
                                 tempExportedFile = file
-                                val safeTitle = com.nahrahviing.lecteurnovel.data.epub.EpubGenerator.getSafeTitle(novel.title)
-                                saveDocumentLauncher.launch("${safeTitle}.${selectedFormat.extension}")
+                                val safeTitle = EpubGenerator.getSafeTitle(novel.title)
+                                saveDocumentLauncher.launch("${safeTitle}.${selectedFormat.extension}" to selectedFormat.mimeType)
                             } catch (e: Exception) {
                                 onMessage("Erreur d'exportation : ${e.localizedMessage}")
                                 isExporting = false
@@ -258,10 +278,11 @@ fun ExportNovelDialog(
         },
         dismissButton = {
             TextButton(
+                modifier = Modifier.testTag("export_cancel_button"),
                 onClick = onDismiss,
                 enabled = !isExporting
             ) {
-                Text("Annuler")
+                Text(stringResource(R.string.action_cancel))
             }
         }
     )

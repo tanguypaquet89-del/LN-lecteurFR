@@ -1,42 +1,48 @@
 package com.nahrahviing.lecteurnovel.data.util
 
-import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.jsoup.nodes.Element
 import org.jsoup.parser.Parser
 
 /**
- * Moteur de nettoyage de contenu de roman.
- * Supprime proprement toutes les balises HTML (<p class="...">, <span>, <h2>...),
- * décode les entités HTML (&nbsp;, &amp;, etc.) et formate en paragraphes nets.
+ * Moteur léger et pré-compilé de nettoyage HTML pour les chapitres de romans.
+ * Supprime les balises HTML, scripts/styles et décode les entités en paragraphes propres.
  */
 object NovelContentCleaner {
 
-    /**
-     * Nettoie une chaîne de texte pouvant contenir du code HTML brut
-     * pour produire un texte pur, parfaitement lisible et indenté en paragraphes.
-     */
-    fun cleanToPlainText(rawText: String, novelTitle: String? = null): String {
+    private val SCRIPT_TAG_REGEX = Regex("(?is)<script.*?</script>")
+    private val STYLE_TAG_REGEX = Regex("(?is)<style.*?</style>")
+    private val LEADING_HEADER_REGEX = Regex("""^\s*<h[1-6][^>]*>(.*?)</h[1-6]>""", RegexOption.IGNORE_CASE)
+    private val BR_TAG_REGEX = Regex("(?i)<br\\s*/?>")
+    private val CLOSING_BLOCK_REGEX = Regex("(?i)</(?:p|div|h[1-6]|li|tr|article|section)>")
+    private val OPENING_BLOCK_REGEX = Regex("(?i)<(?:p|div|h[1-6]|li|tr|article|section)[^>]*>")
+    private val ANY_HTML_TAG_REGEX = Regex("<[^>]+>")
+    private val MULTI_NEWLINE_REGEX = Regex("""\n{2,}""")
+
+    fun cleanToPlainText(
+        rawText: String,
+        novelTitle: String? = null
+    ): String {
         val paragraphs = formatToParagraphs(rawText, novelTitle)
         return paragraphs.joinToString("\n\n")
     }
 
-    /**
-     * Découpe et nettoie le contenu en une liste de paragraphes textuels purs.
-     */
-    fun formatToParagraphs(rawText: String, novelTitle: String? = null): List<String> {
+    fun formatToParagraphs(
+        rawText: String,
+        novelTitle: String? = null
+    ): List<String> {
         if (rawText.isBlank()) return emptyList()
 
         var text = rawText.trim()
 
         // 1. Supprimer scripts et styles éventuels
-        text = text.replace(Regex("(?is)<script.*?</script>"), "")
-            .replace(Regex("(?is)<style.*?</style>"), "")
+        text = SCRIPT_TAG_REGEX.replace(text, "")
+        text = STYLE_TAG_REGEX.replace(text, "")
 
-        // 2. Si le texte commence par un titre <h2> ou <h1> identique au titre du roman, le retirer
-        val hMatch = Regex("""^\s*<h[1-6][^>]*>(.*?)</h[1-6]>""", RegexOption.IGNORE_CASE).find(text)
+        // 2. Retirer un éventuel titre d'en-tête redondant
+        val hMatch = LEADING_HEADER_REGEX.find(text)
         if (hMatch != null) {
-            val headerText = hMatch.groupValues[1].replace(Regex("<[^>]+>"), "").trim()
+            val headerText = ANY_HTML_TAG_REGEX.replace(hMatch.groupValues[1], "").trim()
             if (novelTitle != null && headerText.equals(novelTitle.trim(), ignoreCase = true)) {
                 text = text.substring(hMatch.range.last + 1).trim()
             } else if (novelTitle == null || headerText.contains("Roman ", ignoreCase = true)) {
@@ -44,37 +50,34 @@ object NovelContentCleaner {
             }
         }
 
-        // 3. Remplacer les balises de saut de ligne et fins de blocs par des retours à la ligne
-        text = text
-            .replace(Regex("(?i)<br\\s*/?>"), "\n")
-            .replace(Regex("(?i)</(?:p|div|h[1-6]|li|tr|article|section)>"), "\n\n")
-            .replace(Regex("(?i)<(?:p|div|h[1-6]|li|tr|article|section)[^>]*>"), "\n")
+        // 3. Convertir les sauts de ligne et blocs HTML en retours à la ligne
+        text = BR_TAG_REGEX.replace(text, "\n")
+        text = CLOSING_BLOCK_REGEX.replace(text, "\n\n")
+        text = OPENING_BLOCK_REGEX.replace(text, "\n")
 
-        // 4. Supprimer toutes les balises HTML restantes (<span...>, </span>, etc.)
-        text = text.replace(Regex("<[^>]+>"), "")
+        // 4. Supprimer les balises HTML restantes
+        text = ANY_HTML_TAG_REGEX.replace(text, "")
 
-        // 5. Décoder toutes les entités HTML (&nbsp;, &eacute;, &#39;, &quot;, &amp;, etc.)
-        text = Parser.unescapeEntities(text, false)
+        // 5. Décoder les entités HTML (&nbsp;, &eacute;, &#39;, &amp;, etc.)
+        text = Parser.unescapeEntities(text, false).replace('\u00A0', ' ')
 
-        // Remplacer les espaces insécables résiduels
-        text = text.replace('\u00A0', ' ')
-
-        // 6. Découper par paragraphes et nettoyer
-        val rawParagraphs = text.split(Regex("""\n{2,}"""))
-        val result = mutableListOf<String>()
+        // 6. Découper en paragraphes propres
+        val rawParagraphs = MULTI_NEWLINE_REGEX.split(text)
+        val result = ArrayList<String>(rawParagraphs.size)
 
         for (p in rawParagraphs) {
-            // Nettoyer les sauts de lignes internes uniques dans un paragraphe
-            val trimmed = p.lines().map { it.trim() }.filter { it.isNotEmpty() }.joinToString("\n")
+            val trimmed = p.lines()
+                .map { it.trim() }
+                .filter { it.isNotEmpty() }
+                .joinToString("\n")
             if (trimmed.isNotBlank()) {
                 result.add(trimmed)
             }
         }
 
-        // Si le premier paragraphe est exactement le titre du roman, le supprimer pour éviter les doublons
+        // Supprimer un premier paragraphe identique au titre du roman
         if (result.isNotEmpty() && novelTitle != null) {
-            val first = result.first().trim()
-            if (first.equals(novelTitle.trim(), ignoreCase = true)) {
+            if (result.first().trim().equals(novelTitle.trim(), ignoreCase = true)) {
                 result.removeAt(0)
             }
         }
@@ -82,9 +85,6 @@ object NovelContentCleaner {
         return result
     }
 
-    /**
-     * Extraction directe depuis le DOM Jsoup pour les parsers.
-     */
     fun extractCleanStoryFromDoc(
         doc: Document,
         chapterUrl: String? = null,
@@ -101,17 +101,37 @@ object NovelContentCleaner {
             chapterUrl?.contains("soreyawari.com") == true -> {
                 doc.select(".entry-content").firstOrNull()
             }
-            // Sélecteurs spécifiques pour Trad-Index
             chapterUrl?.contains("trad-index.com") == true -> {
-                doc.select("main, article, #content, .chapter-content").firstOrNull()
+                doc.select(".chapter-content, div.prose, main, article, #content").firstOrNull()
             }
             chapterUrl?.contains("chireads.com") == true -> {
-                doc.select(".reading-content, .text-left, .entry-content_wrap").firstOrNull()
+                doc.select("#content, .reading-content, .text-left, .entry-content_wrap").firstOrNull()
+            }
+            chapterUrl?.contains("royalroad.com") == true -> {
+                doc.select(".chapter-inner, .chapter-content").firstOrNull()
+            }
+            chapterUrl?.contains("wuxiaworld.com") == true -> {
+                doc.select(".chapter-content, .fr-view, #chapter-content").firstOrNull()
+            }
+            chapterUrl?.contains("69shuba.tw") == true -> {
+                doc.select(".txtnav, #chaptercontent, .read-content, .content").firstOrNull()
+            }
+            chapterUrl?.contains("uukanshu.cc") == true -> {
+                doc.select(".readcotent, .readcontent, #content, #BookText").firstOrNull()
+            }
+            chapterUrl?.contains("sobqg.com") == true -> {
+                doc.select("#TextContent #artWrap, #TextContent, .read-content, #content").firstOrNull()
+            }
+            chapterUrl?.contains("biquge.tw") == true -> {
+                doc.select("#content, #chaptercontent, .readcontent, .readcotent, #BookText").firstOrNull()
+            }
+            chapterUrl?.contains("cyrisia.com") == true -> {
+                doc.select("article#ch-text, article.ch-text, main.ch-page article, main.ch-page").firstOrNull()
             }
             else -> {
                 doc.select(
-                    ".reading-content, .chapter-content, #chapter-content, .chapter-body, " +
-                    ".entry-content, .text-left, .story-text, article, #content"
+                    ".reading-content, .chapter-inner, .chapter-content, #chapter-content, .chapter-body, " +
+                        ".entry-content, .text-left, .story-text, .txtnav, .readcotent, #TextContent, article, #content"
                 ).firstOrNull()
             }
         } ?: doc.body() ?: return ""
@@ -128,17 +148,12 @@ object NovelContentCleaner {
                     sb.append(pText).append("\n\n")
                 }
             }
-            val raw = sb.toString()
-            return cleanToPlainText(raw, novelTitle)
+            return cleanToPlainText(sb.toString(), novelTitle)
         }
 
-        val html = cloned.html()
-        return cleanToPlainText(html, novelTitle)
+        return cleanToPlainText(cloned.html(), novelTitle)
     }
 
-    /**
-     * Alias de nettoyage pour compatibilité.
-     */
     fun cleanChapterContent(rawText: String, novelTitle: String? = null): String {
         return cleanToPlainText(rawText, novelTitle)
     }

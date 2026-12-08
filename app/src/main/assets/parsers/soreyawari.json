@@ -2,36 +2,51 @@
   "id": "soreyawari",
   "name": "Soreyawari",
   "baseUrl": "https://soreyawari.com",
-  "version": 1,
+  "version": 2,
   "flag": "🌸",
   "description": "Light novels japonais et isekai en français",
   "urlPatterns": [
     "soreyawari.com"
   ],
   "novelUrlPatterns": [
-    "/roman/"
+    "^https?://(www\\.)?soreyawari\\.com/[a-z0-9-]+(?:/[a-z0-9-]+)?/?$"
   ],
   "novelUrlExcludePatterns": [
-    "/chapitre/"
+    "^https?://(www\\.)?soreyawari\\.com/?$",
+    "/20\\d\\d/",
+    "/category/",
+    "/tag/",
+    "/author/",
+    "/page/",
+    "/feed",
+    "/wp-",
+    "/chapitre/",
+    "/v\\d+c\\d+",
+    "/c\\d+/?$"
   ],
   "selectors": {
-    "title": ".elementor-heading-title, h1",
-    "author": ".author, .elementor-author",
+    "title": "h1.entry-title, .entry-header h1, h1",
+    "author": ".author-name, .author",
     "authorDefault": "Soreyawari",
-    "cover": "img[src*='uploads']",
+    "cover": ".entry-content img[src*='uploads'], img[src*='uploads']",
     "coverAttr": "src",
     "coverFallbackAttr": "data-src",
-    "synopsis": ".elementor-text-editor p",
+    "synopsis": ".entry-content p",
     "genres": ".tag, .genre",
     "chapters": {
-      "list": "a[href*='soreyawari.com/20']",
+      "list": ".entry-content a[href*='soreyawari.com/']",
       "urlAttr": "href",
       "titleAttr": "title",
       "reverse": false
     },
     "content": {
-      "body": ".elementor-widget-theme-post-content p, .entry-content p",
+      "body": ".entry-content p, article p",
       "remove": [
+        ".sharedaddy",
+        ".jp-relatedposts",
+        ".wpcnt",
+        ".post-navigation",
+        ".nav-links",
         ".ads",
         "script",
         "style"

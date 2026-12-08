@@ -9,6 +9,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import java.util.Locale
 
 @Composable
 fun DownloadPacingCard(
@@ -38,7 +39,7 @@ fun DownloadPacingCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                "Temporisation entre chaque chapitre pour éviter les restrictions de débit, les blocages Cloudflare ou les erreurs réseau transitoires.",
+                "Temporisation entre chaque chapitre téléchargé pour éviter les restrictions de débit et les blocages temporaires des sites.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -51,12 +52,12 @@ fun DownloadPacingCard(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    "Délai inter-chapitres :",
+                    "Délai entre chapitres :",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    if (delayMs == 0L) "Aucun (Instantané)" else "${delayMs} ms (${String.format("%.1f", delayMs / 1000f)}s)",
+                    if (delayMs == 0L) "Aucun (Instantané)" else "$delayMs ms (${String.format(Locale.US, "%.1f", delayMs / 1000f)}s)",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.primary,
                     fontWeight = FontWeight.Bold
@@ -67,7 +68,7 @@ fun DownloadPacingCard(
                 value = delayMs.toFloat(),
                 onValueChange = { onDelayChange(it.toLong()) },
                 valueRange = 0f..2500f,
-                steps = 4, // 0, 500, 1000, 1500, 2000, 2500
+                steps = 4,
                 modifier = Modifier.fillMaxWidth()
             )
 

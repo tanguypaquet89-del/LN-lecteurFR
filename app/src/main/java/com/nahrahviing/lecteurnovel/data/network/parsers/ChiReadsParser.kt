@@ -2,15 +2,40 @@ package com.nahrahviing.lecteurnovel.data.network.parsers
 
 import com.nahrahviing.lecteurnovel.data.model.Chapter
 import com.nahrahviing.lecteurnovel.data.model.NovelInfo
+import com.nahrahviing.lecteurnovel.util.NetworkUtils
+import com.nahrahviing.lecteurnovel.util.WebViewHtmlFetcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
+import org.jsoup.nodes.Document
 
 class ChiReadsParser : SiteParser {
     override val name = "ChiReads"
     override val baseUrl = "https://chireads.com"
 
-    private val userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
+    private val userAgent = NetworkUtils.DEFAULT_USER_AGENT
+
+    private suspend fun fetchDoc(url: String): Document {
+        val directDoc = runCatching {
+            val conn = Jsoup.connect(url)
+                .userAgent(userAgent)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .timeout(15000)
+            NetworkUtils.getCookiesForUrl(url)?.let { conn.header("Cookie", it) }
+            conn.get()
+        }.getOrNull()
+
+        if (directDoc != null && !WebViewHtmlFetcher.looksLikeBotChallenge(directDoc.outerHtml())) {
+            return directDoc
+        }
+
+        val webViewHtml = WebViewHtmlFetcher.fetchHtml(url)
+        if (!webViewHtml.isNullOrBlank() && !WebViewHtmlFetcher.looksLikeBotChallenge(webViewHtml)) {
+            return Jsoup.parse(webViewHtml, url)
+        }
+
+        return directDoc ?: throw IllegalStateException("Impossible de charger $url")
+    }
 
     override fun canParse(url: String): Boolean {
         return url.lowercase().contains("chireads.com")
@@ -22,10 +47,11 @@ class ChiReadsParser : SiteParser {
         // Exclude home and root categories
         if (clean == "https://chireads.com" || clean == "http://chireads.com" ||
             clean == "https://www.chireads.com" || clean == "http://www.chireads.com") return false
-        if (clean.endsWith("/category/translatedtales") || clean.endsWith("/category/original")) return false
+        if (clean.endsWith("/category/translatedtales") || clean.endsWith("/category/original") ||
+            clean.contains("/category/chiviews")) return false
         if (clean.contains("/page/")) return false
         // ChiReads novel URLs are /category/translatedtales/<novel-slug>/ or /category/original/<novel-slug>/
-        return clean.contains("/category/translatedtales/") || clean.contains("/category/original/") || clean.contains("/category/")
+        return clean.contains("/category/translatedtales/") || clean.contains("/category/original/")
     }
 
     override suspend fun extractNovel(url: String, html: String?): NovelInfo? = withContext(Dispatchers.IO) {
@@ -33,11 +59,7 @@ class ChiReadsParser : SiteParser {
             val doc = if (html != null && (html.contains("refresh-detail") || html.contains("refresh-card"))) {
                 Jsoup.parse(html, url)
             } else {
-                Jsoup.connect(url)
-                    .userAgent(userAgent)
-                    .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                    .timeout(15000)
-                    .get()
+                fetchDoc(url)
             }
 
             val title = doc.select("h1.refresh-detail-title, .refresh-detail-hero h1, h1").firstOrNull()?.text()?.trim() ?: "Roman ChiReads"
@@ -97,11 +119,7 @@ class ChiReadsParser : SiteParser {
 
     override suspend fun fetchChapterContent(url: String, novelTitle: String): String = withContext(Dispatchers.IO) {
         try {
-            val doc = Jsoup.connect(url)
-                .userAgent(userAgent)
-                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-                .timeout(15000)
-                .get()
+            val doc = fetchDoc(url)
 
             val content = doc.select("#content").firstOrNull()
             if (content != null) {

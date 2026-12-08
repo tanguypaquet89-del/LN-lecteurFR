@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 
@@ -42,18 +43,82 @@ interface NovelDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertChapters(chapters: List<ChapterEntity>)
 
+    @Transaction
+    suspend fun replaceChaptersForNovel(novelUrl: String, chapters: List<ChapterEntity>) {
+        deleteChaptersForNovel(novelUrl)
+        if (chapters.isNotEmpty()) {
+            insertChapters(chapters)
+        }
+    }
+
+    @Query("DELETE FROM novel_glossary WHERE novelUrl = :novelUrl")
+    suspend fun deleteGlossaryForNovel(novelUrl: String)
+
+    @Query("DELETE FROM translation_jobs WHERE sourceNovelUrl = :novelUrl OR translatedNovelUrl = :novelUrl")
+    suspend fun deleteTranslationJobsForNovel(novelUrl: String)
+
+    @Query(
+        """
+        SELECT COUNT(*) FROM saved_novels
+        WHERE originalUrl = :canonicalUrl
+           OR originalUrl = :aiTranslatedUrl
+           OR originalUrl = :aiPolishedUrl
+           OR originalUrl = :aiPolishedFromTranslatedUrl
+        """
+    )
+    suspend fun countNovelFamilyMembers(
+        canonicalUrl: String,
+        aiTranslatedUrl: String,
+        aiPolishedUrl: String,
+        aiPolishedFromTranslatedUrl: String
+    ): Int
+
+    @Transaction
+    suspend fun deleteNovelCascade(novelUrl: String) {
+        deleteNovel(novelUrl)
+        deleteChaptersForNovel(novelUrl)
+        deleteBookmarksForNovel(novelUrl)
+        deleteReadingStatsForNovel(novelUrl)
+        deleteTranslationJobsForNovel(novelUrl)
+
+        val canonicalUrl = SavedNovelEntity.extractSourceUrl(novelUrl)
+        val aiTranslatedUrl = SavedNovelEntity.buildAiTranslatedUrl(canonicalUrl)
+        val aiPolishedUrl = SavedNovelEntity.buildAiPolishedUrl(canonicalUrl)
+        val aiPolishedFromTranslatedUrl = SavedNovelEntity.buildAiPolishedUrl(aiTranslatedUrl)
+        val remainingFamily = countNovelFamilyMembers(
+            canonicalUrl = canonicalUrl,
+            aiTranslatedUrl = aiTranslatedUrl,
+            aiPolishedUrl = aiPolishedUrl,
+            aiPolishedFromTranslatedUrl = aiPolishedFromTranslatedUrl
+        )
+        if (remainingFamily == 0) {
+            deleteGlossaryForNovel(canonicalUrl)
+            if (novelUrl != canonicalUrl) {
+                deleteGlossaryForNovel(novelUrl)
+            }
+        }
+    }
+
     @Query("UPDATE chapters SET content = :content, isDownloaded = :isDownloaded WHERE novelUrl = :novelUrl AND chapterIndex = :index")
     suspend fun updateChapterContent(novelUrl: String, index: Int, content: String, isDownloaded: Boolean = true)
-
 
     @Query("SELECT * FROM chapters WHERE novelUrl = :novelUrl ORDER BY chapterIndex ASC")
     suspend fun getChaptersForNovel(novelUrl: String): List<ChapterEntity>
 
+    @Query("SELECT id, novelUrl, chapterIndex, title, url, isDownloaded, filePath, qualityScore, qualitySummary FROM chapters WHERE novelUrl = :novelUrl ORDER BY chapterIndex ASC")
+    suspend fun getChapterSummariesForNovel(novelUrl: String): List<ChapterSummary>
+
+    @Query("UPDATE chapters SET qualityScore = :score, qualitySummary = :summary WHERE novelUrl = :novelUrl AND chapterIndex = :index")
+    suspend fun updateChapterQuality(novelUrl: String, index: Int, score: Int?, summary: String?)
+
     @Query("SELECT * FROM chapters WHERE novelUrl = :novelUrl AND chapterIndex = :index LIMIT 1")
     suspend fun getChapter(novelUrl: String, index: Int): ChapterEntity?
 
-    @Query("SELECT COUNT(*) FROM chapters WHERE novelUrl = :novelUrl")
+    @Query("SELECT COUNT(*) FROM chapters WHERE novelUrl = :novelUrl AND isDownloaded = 1")
     suspend fun getDownloadedChaptersCount(novelUrl: String): Int
+
+    @Query("SELECT novelUrl, COUNT(*) as downloadedCount FROM chapters WHERE isDownloaded = 1 GROUP BY novelUrl")
+    fun getDownloadedCountsByNovelFlow(): Flow<List<NovelDownloadedCount>>
 
     @Query("UPDATE saved_novels SET lastReadChapterIndex = :index, lastReadPosition = :pos, lastReadAt = :timestamp WHERE originalUrl = :novelUrl")
     suspend fun updateReadingProgress(novelUrl: String, index: Int, pos: Int, timestamp: Long = System.currentTimeMillis())
@@ -63,6 +128,9 @@ interface NovelDao {
 
     @Query("UPDATE saved_novels SET category = :cat WHERE originalUrl = :novelUrl")
     suspend fun updateCategory(novelUrl: String, cat: String)
+
+    @Query("UPDATE saved_novels SET category = :newCategory WHERE category = :oldCategory")
+    suspend fun updateNovelsCategory(oldCategory: String, newCategory: String)
 
     // Signets
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -80,7 +148,10 @@ interface NovelDao {
     @Query("DELETE FROM bookmarks WHERE id = :id")
     suspend fun deleteBookmark(id: Long)
 
-    // Stats
+    @Query("DELETE FROM bookmarks WHERE novelUrl = :novelUrl")
+    suspend fun deleteBookmarksForNovel(novelUrl: String)
+
+    // Stats par roman
     @Query("SELECT * FROM reading_stats WHERE novelUrl = :novelUrl LIMIT 1")
     suspend fun getReadingStats(novelUrl: String): ReadingStatEntity?
 
@@ -95,4 +166,23 @@ interface NovelDao {
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReadingStats(stats: List<ReadingStatEntity>)
+
+    @Query("DELETE FROM reading_stats WHERE novelUrl = :novelUrl")
+    suspend fun deleteReadingStatsForNovel(novelUrl: String)
+
+    // Historique quotidien de lecture
+    @Query("SELECT * FROM daily_reading ORDER BY dateIso ASC")
+    fun getAllDailyReadingFlow(): Flow<List<DailyReadingEntity>>
+
+    @Query("SELECT * FROM daily_reading ORDER BY dateIso ASC")
+    suspend fun getAllDailyReading(): List<DailyReadingEntity>
+
+    @Query("SELECT * FROM daily_reading WHERE dateIso = :dateIso LIMIT 1")
+    suspend fun getDailyReading(dateIso: String): DailyReadingEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertOrUpdateDailyReading(entry: DailyReadingEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertDailyReadings(entries: List<DailyReadingEntity>)
 }

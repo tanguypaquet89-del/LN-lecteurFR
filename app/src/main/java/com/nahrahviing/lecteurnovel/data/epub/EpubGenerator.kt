@@ -11,7 +11,14 @@ import java.util.zip.ZipOutputStream
 
 object EpubGenerator {
     fun getSafeTitle(title: String): String {
-        return title.replace(Regex("[^a-zA-Z0-9.-]"), "_").take(50).trim('_')
+        val ascii = title.replace(Regex("[^a-zA-Z0-9.-]"), "_")
+            .replace(Regex("_+"), "_")
+            .trim('_', '.')
+            .take(50)
+            .trim('_')
+        if (ascii.length >= 2) return ascii
+        val hash = (title.hashCode().toLong() and 0xFFFFFFFFL).toString(16)
+        return if (ascii.isNotEmpty()) "${ascii}_$hash" else "novel_$hash"
     }
 
     suspend fun generateEpub(context: Context, novel: NovelInfo, destinationFile: File? = null): File = withContext(Dispatchers.IO) {

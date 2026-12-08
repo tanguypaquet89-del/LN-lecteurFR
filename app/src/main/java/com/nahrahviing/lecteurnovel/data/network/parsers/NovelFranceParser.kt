@@ -2,6 +2,7 @@ package com.nahrahviing.lecteurnovel.data.network.parsers
 
 import com.nahrahviing.lecteurnovel.data.model.Chapter
 import com.nahrahviing.lecteurnovel.data.model.NovelInfo
+import com.nahrahviing.lecteurnovel.util.NetworkUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -13,15 +14,21 @@ class NovelFranceParser : SiteParser {
     override val name = "NovelFrance"
     override val baseUrl = "https://novelfrance.fr"
 
-    private val userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36"
+    private val userAgent = NetworkUtils.DEFAULT_USER_AGENT
+    private val novelPathRegex = Regex("""^/novel/[^/?#]+/?$""", RegexOption.IGNORE_CASE)
 
     override fun canParse(url: String): Boolean {
         return url.lowercase().contains("novelfrance.fr")
     }
 
     override fun isNovelUrl(url: String): Boolean {
-        val clean = url.lowercase()
-        return clean.contains("novelfrance.fr") && clean.contains("/novel/") && !clean.contains("/chapter-")
+        val lower = url.lowercase()
+        if (!lower.contains("novelfrance.fr")) return false
+        val noQuery = lower.substringBefore('?').substringBefore('#')
+        val withoutScheme = noQuery.substringAfter("://", noQuery)
+        val slashIdx = withoutScheme.indexOf('/')
+        val path = if (slashIdx >= 0) withoutScheme.substring(slashIdx) else "/"
+        return novelPathRegex.containsMatchIn(path)
     }
 
     override suspend fun extractNovel(url: String, html: String?): NovelInfo? = withContext(Dispatchers.IO) {
@@ -38,11 +45,12 @@ class NovelFranceParser : SiteParser {
 
             try {
                 val apiUrl = "https://novelfrance.fr/api/novels/$slug"
-                val res = Jsoup.connect(apiUrl)
+                val conn = Jsoup.connect(apiUrl)
                     .userAgent(userAgent)
                     .ignoreContentType(true)
                     .timeout(10000)
-                    .execute()
+                NetworkUtils.getCookiesForUrl(apiUrl)?.let { conn.header("Cookie", it) }
+                val res = conn.execute()
                 val json = JSONObject(res.body())
                 title = json.optString("title", title)
                 author = json.optString("author", author)
@@ -63,11 +71,12 @@ class NovelFranceParser : SiteParser {
             // 2. Fetch first batch of chapters to check total
             val take = 100
             val firstBatchUrl = "https://novelfrance.fr/api/chapters/$slug?skip=0&take=$take&order=asc"
-            val firstRes = Jsoup.connect(firstBatchUrl)
+            val firstConn = Jsoup.connect(firstBatchUrl)
                 .userAgent(userAgent)
                 .ignoreContentType(true)
                 .timeout(15000)
-                .execute()
+            NetworkUtils.getCookiesForUrl(firstBatchUrl)?.let { firstConn.header("Cookie", it) }
+            val firstRes = firstConn.execute()
             val firstJson = JSONObject(firstRes.body())
             val totalChapters = firstJson.optInt("total", 0)
             val firstList = firstJson.optJSONArray("chapters")
@@ -104,11 +113,12 @@ class NovelFranceParser : SiteParser {
                                 try {
                                     val skip = batchIdx * take
                                     val urlBatch = "https://novelfrance.fr/api/chapters/$slug?skip=$skip&take=$take&order=asc"
-                                    val bRes = Jsoup.connect(urlBatch)
+                                    val bConn = Jsoup.connect(urlBatch)
                                         .userAgent(userAgent)
                                         .ignoreContentType(true)
                                         .timeout(15000)
-                                        .execute()
+                                    NetworkUtils.getCookiesForUrl(urlBatch)?.let { bConn.header("Cookie", it) }
+                                    val bRes = bConn.execute()
                                     val bJson = JSONObject(bRes.body())
                                     val bArr = bJson.optJSONArray("chapters")
                                     val chunkList = mutableListOf<Chapter>()
@@ -171,11 +181,12 @@ class NovelFranceParser : SiteParser {
 
                 val apiUrl = "https://novelfrance.fr/api/chapters/$novelSlug/$chapterSlug"
                 try {
-                    val res = Jsoup.connect(apiUrl)
+                    val apiConn = Jsoup.connect(apiUrl)
                         .userAgent(userAgent)
                         .ignoreContentType(true)
                         .timeout(15000)
-                        .execute()
+                    NetworkUtils.getCookiesForUrl(apiUrl)?.let { apiConn.header("Cookie", it) }
+                    val res = apiConn.execute()
                     val data = JSONObject(res.body())
                     val title = data.optString("title", "").trim()
                     val paragraphs = data.optJSONArray("paragraphs")
@@ -185,10 +196,11 @@ class NovelFranceParser : SiteParser {
                     if (paragraphs != null && paragraphs.length() > 0) {
                         for (i in 0 until paragraphs.length()) {
                             val p = paragraphs.getJSONObject(i)
+                            if (p.optString("kind", "").equals("image", ignoreCase = true)) continue
                             val content = p.optString("content", "").trim()
                             if (content.isBlank()) continue
-                            // Skip if index 0 is exact title repetition
-                            if (title.isNotEmpty() && p.optInt("index", -1) == 0 && content.equals(title, ignoreCase = true)) {
+                            // Ignorer le premier paragraphe s'il répète exactement le titre du chapitre
+                            if (title.isNotEmpty() && (i == 0 || p.optInt("index", -1) == 0) && content.equals(title, ignoreCase = true)) {
                                 continue
                             }
                             sb.append(content).append("\n\n")
@@ -200,7 +212,9 @@ class NovelFranceParser : SiteParser {
             }
 
             // Fallback: standard HTML parsing if API failed
-            val doc = Jsoup.connect(url).userAgent(userAgent).timeout(15000).get()
+            val htmlConn = Jsoup.connect(url).userAgent(userAgent).timeout(15000)
+            NetworkUtils.getCookiesForUrl(url)?.let { htmlConn.header("Cookie", it) }
+            val doc = htmlConn.get()
             val textBlocks = doc.select("div.prose p, article p, .chapter-content p")
             val contentStr = StringBuilder()
             for (p in textBlocks) {

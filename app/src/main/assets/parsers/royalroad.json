@@ -2,28 +2,28 @@
   "id": "royalroad",
   "name": "Royal Road",
   "baseUrl": "https://www.royalroad.com",
-  "version": 1,
+  "version": 2,
   "flag": "👑",
   "description": "Portail LitRPG, Fantasy et Webnovels anglophones",
   "urlPatterns": [
     "royalroad.com"
   ],
   "novelUrlPatterns": [
-    "/fiction/"
+    "/fiction/\\d+"
   ],
   "novelUrlExcludePatterns": [
     "/chapter/"
   ],
   "selectors": {
-    "title": "h1, .fic-header h1",
-    "author": "h4 span a, .author a",
+    "title": ".fic-header h1, h1",
+    "author": ".fic-header h4 a, h4 span a, .author a",
     "authorDefault": "Auteur Royal Road",
-    "cover": ".thumbnail, img.img-responsive",
+    "cover": ".fic-header img.thumbnail, img.thumbnail",
     "coverAttr": "src",
     "synopsis": ".description .hidden-content, .description",
-    "genres": ".tags a, a.label",
+    "genres": ".tags a, a.fiction-tag, a.label",
     "chapters": {
-      "list": "#chapters tbody tr a[href*='/fiction/']",
+      "list": "#chapters tbody tr a[href*='/chapter/']",
       "urlAttr": "href",
       "reverse": false
     },
@@ -31,6 +31,7 @@
       "body": ".chapter-inner p, .chapter-content p",
       "remove": [
         ".author-note-portlet",
+        ".portlet-footer",
         "script",
         "style",
         ".adsbygoogle"
